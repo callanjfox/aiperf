@@ -158,6 +158,14 @@ Run a single ZMQ proxy in this process until SIGTERM/SIGINT.
 
 Run an AIPerf service in a single process.
 
+### [`session-replay run`](#aiperf-session-replay-run)
+
+Play a users schedule, closed loop, against a live server.
+
+### [`session-replay dry-run`](#aiperf-session-replay-dry-run)
+
+List the requests a schedule sends, without a server.
+
 ### [`speed-bench-report`](#aiperf-speed-bench-report)
 
 Assemble SPEED-Bench aiperf results into a matrix report.
@@ -7805,6 +7813,84 @@ Host to bind the health server to. Falls back to AIPERF_SERVICE_HEALTH_HOST envi
 ### `--health-port` `<int>`
 
 HTTP port for health endpoints (/healthz, /readyz). Required for Kubernetes liveness and readiness probes. Falls back to AIPERF_SERVICE_HEALTH_PORT environment variable.
+
+<hr/>
+
+## `aiperf session-replay run`
+
+Play a users schedule, closed loop, against a live server.
+
+Each user sends its next request only when the ones it depends on have ended. Requests carry their tenant, tier, session and turn id, and hints about the session's next turn. A refused request (HTTP 429) is sent again until it is accepted or the schedule ends.
+
+**Examples:**
+
+```bash
+# Play a schedule and write run.jsonl and run.refusals.jsonl
+aiperf session-replay run schedule.json --url http://localhost:8000 \
+    --model my-model --output-prefix run
+
+# One of two processes that share the users and the start time
+aiperf session-replay run schedule.json --url http://localhost:8000 \
+    --model my-model --output-prefix run.0 --shard 0/2 \
+    --start-at 1767225600000
+```
+
+### `--schedule` `<str>` _(Required)_
+
+Users schedule file. Its templates and hint values are found next to it.
+
+### `--url` `<str>` _(Required)_
+
+Base URL of the server, without the /v1 path.
+
+### `--model` `<str>` _(Required)_
+
+Model name to send.
+
+### `--output-prefix` `<str>` _(Required)_
+
+Path prefix of the record files. Writes PREFIX.jsonl with one line per request and PREFIX.refusals.jsonl with one line per attempt event.
+
+### `--seed` `<int>`
+
+Seed of the prompt token ids.
+<br/>_Default: `0`_
+
+### `--read-timeout-seconds` `<float>`
+
+Fail a request when the server sends nothing for this long. It has to cover the time a request waits in the server's queue.
+<br/>_Default: `1800.0`_
+
+### `--shard` `<str>`
+
+Play a share of the users, as I/N with I from 0. The N processes together send exactly the requests of an unsharded run.
+<br/>_Default: `0/1`_
+
+### `--start-at` `<float>`
+
+Start of the run as a wall time in ms since the epoch. Give every shard the same value. Defaults to now.
+
+<hr/>
+
+## `aiperf session-replay dry-run`
+
+List the requests a schedule sends, without a server.
+
+Assumes that every response ends at once and nothing is refused. Use it to inspect a schedule, or to compare the requests of a simulation and a live run.
+
+**Examples:**
+
+```bash
+aiperf session-replay dry-run schedule.json --output requests.jsonl
+```
+
+### `--schedule` `<str>` _(Required)_
+
+Users schedule file. Its templates and hint values are found next to it.
+
+### `--output` `<str>` _(Required)_
+
+JSON lines file to write, one line per request, sorted by send time.
 
 <hr/>
 

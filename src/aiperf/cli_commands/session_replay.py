@@ -1,0 +1,105 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""CLI command for replaying multi-agent user sessions against a Dynamo frontend."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from cyclopts import App
+
+app = App(name="session-replay")
+
+
+@app.command
+def run(
+    schedule: Path,
+    *,
+    url: str,
+    model: str,
+    output_prefix: Path,
+    seed: int = 0,
+    read_timeout_seconds: float = 1800.0,
+    shard: str = "0/1",
+    start_at: float | None = None,
+) -> None:
+    """Play a users schedule, closed loop, against a live server.
+
+    Each user sends its next request only when the ones it depends on have ended.
+    Requests carry their tenant, tier, session and turn id, and hints about the
+    session's next turn. A refused request (HTTP 429) is sent again until it is
+    accepted or the schedule ends.
+
+    Examples:
+        # Play a schedule and write run.jsonl and run.refusals.jsonl
+        aiperf session-replay run schedule.json --url http://localhost:8000 \\
+            --model my-model --output-prefix run
+
+        # One of two processes that share the users and the start time
+        aiperf session-replay run schedule.json --url http://localhost:8000 \\
+            --model my-model --output-prefix run.0 --shard 0/2 \\
+            --start-at 1767225600000
+
+    Args:
+        schedule: Users schedule file. Its templates and hint values are found next to it.
+        url: Base URL of the server, without the /v1 path.
+        model: Model name to send.
+        output_prefix: Path prefix of the record files. Writes PREFIX.jsonl with one
+            line per request and PREFIX.refusals.jsonl with one line per attempt event.
+        seed: Seed of the prompt token ids.
+        read_timeout_seconds: Fail a request when the server sends nothing for this long.
+            It has to cover the time a request waits in the server's queue.
+        shard: Play a share of the users, as I/N with I from 0. The N processes together
+            send exactly the requests of an unsharded run.
+        start_at: Start of the run as a wall time in ms since the epoch. Give every shard
+            the same value. Defaults to now.
+    """
+    from aiperf.cli_utils import exit_on_error
+
+    with exit_on_error(
+        ValueError,
+        NotImplementedError,
+        OSError,
+        title="Session Replay Error",
+        show_traceback=False,
+    ):
+        from aiperf.session_replay.cli import run_replay
+
+        run_replay(
+            schedule,
+            url=url,
+            model=model,
+            output_prefix=output_prefix,
+            seed=seed,
+            read_timeout_seconds=read_timeout_seconds,
+            shard=shard,
+            start_at=start_at,
+        )
+
+
+@app.command
+def dry_run(schedule: Path, *, output: Path) -> None:
+    """List the requests a schedule sends, without a server.
+
+    Assumes that every response ends at once and nothing is refused. Use it to inspect
+    a schedule, or to compare the requests of a simulation and a live run.
+
+    Examples:
+        aiperf session-replay dry-run schedule.json --output requests.jsonl
+
+    Args:
+        schedule: Users schedule file. Its templates and hint values are found next to it.
+        output: JSON lines file to write, one line per request, sorted by send time.
+    """
+    from aiperf.cli_utils import exit_on_error
+
+    with exit_on_error(
+        ValueError,
+        NotImplementedError,
+        OSError,
+        title="Session Replay Error",
+        show_traceback=False,
+    ):
+        from aiperf.session_replay.cli import write_dry_run
+
+        write_dry_run(schedule, output)

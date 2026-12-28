@@ -1,0 +1,71 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""Implementation of ``aiperf session-replay``."""
+
+from __future__ import annotations
+
+import asyncio
+from pathlib import Path
+
+import aiohttp
+import orjson
+
+from aiperf.common.bootstrap import register_sigusr1_faulthandler
+from aiperf.session_replay.driver import ReplayDriver, ReplayRecorder, RunClock
+from aiperf.session_replay.dry_run import dry_run
+from aiperf.session_replay.requests import TokenPrompts
+from aiperf.session_replay.schedule import load_schedule
+from aiperf.session_replay.transport import CompletionsSender
+from aiperf.session_replay.users import UserReplay
+from aiperf.transports.aiohttp_client import create_tcp_connector
+
+
+def parse_shard(text: str) -> tuple[int, int]:
+    """Parse ``I/N`` into ``(I, N)``."""
+    index, _, count = text.partition("/")
+    if not (index.isdecimal() and count.isdecimal() and int(index) < int(count)):
+        raise ValueError(f"shard {text!r} must be I/N with 0 <= I < N")
+    return int(index), int(count)
+
+
+def write_dry_run(schedule: Path, output: Path) -> None:
+    """Write the requests a schedule sends as JSON lines."""
+    lines = dry_run(load_schedule(schedule))
+    options = orjson.OPT_SORT_KEYS | orjson.OPT_APPEND_NEWLINE
+    output.write_bytes(b"".join(orjson.dumps(line, option=options) for line in lines))
+
+
+def run_replay(
+    schedule: Path,
+    *,
+    url: str,
+    model: str,
+    output_prefix: Path,
+    seed: int,
+    read_timeout_seconds: float,
+    shard: str,
+    start_at: float | None,
+) -> None:
+    """Play a schedule against a live server."""
+    register_sigusr1_faulthandler()
+    users = UserReplay(load_schedule(schedule), shard=parse_shard(shard))
+
+    async def _run() -> None:
+        clock = RunClock(start_at)
+        with ReplayRecorder(output_prefix) as recorder:
+            async with aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(
+                    total=None, sock_read=read_timeout_seconds
+                ),
+                connector=create_tcp_connector(limit=0),
+            ) as session:
+                sender = CompletionsSender(
+                    session=session,
+                    base_url=url,
+                    model=model,
+                    prompts=TokenPrompts(users.schedule.block_size, seed),
+                    now_ms=clock.now_ms,
+                )
+                await ReplayDriver(users, sender, recorder, clock).run()
+
+    asyncio.run(_run())
