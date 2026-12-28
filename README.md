@@ -190,6 +190,7 @@ Log File: /home/user/Code/aiperf/artifacts/granite4:350m-openai-chat-concurrency
 - [Finite Agentic Replay](docs/tutorials/weka-trace.md#finite-agentic-replay) - Replay each eligible root once and finish after all descendants drain
 - [TraceLab Traces](docs/tutorials/tracelab-trace.md) - Replay the public TraceLab corpus of real agentic coding sessions
 - [H CUA Perf Traces](docs/tutorials/h-cua-perf.md) - Replay H Company's computer-use agent traces (tool calling, screenshots, recorded think time) from HuggingFace
+- [Session Replay](docs/tutorials/session-replay.md) - Play users with sessions, sub-agents and tiers, closed loop, against a Dynamo frontend
 - [Run a Published Trace](docs/tutorials/remote-datasets.md) - Replay a trace straight from `hf://`, `s3://`, or `https://` with `--input-file`
 - [Publishing Traces](docs/tutorials/publishing-traces.md) - Publish an AIPerf-runnable trace with an `aiperf.json` manifest
 - [AgentX scenarios](docs/tutorials/agentx-mvp.md) - InferenceX defaults (`--scenario agentx`) and the original MVP benchmark (`--scenario inferencex-agentx-mvp`)

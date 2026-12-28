@@ -114,6 +114,8 @@ navigation:
       path: tutorials/tracelab-trace.md
     - page: Replay H CUA Perf Computer-Use Agent Traces
       path: tutorials/h-cua-perf.md
+    - page: Replay Users with Sessions and Sub-Agents
+      path: tutorials/session-replay.md
     - page: Run a Published Trace
       path: tutorials/remote-datasets.md
     - page: Publishing Traces for AIPerf
