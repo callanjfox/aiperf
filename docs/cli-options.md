@@ -7870,6 +7870,19 @@ Play a share of the users, as I/N with I from 0. The N processes together send e
 
 Start of the run as a wall time in ms since the epoch. Give every shard the same value. Defaults to now.
 
+### `--metrics-port` `<int>`
+
+Serve live Prometheus metrics on this port, at /metrics, while the run plays. Off by default.
+
+### `--metrics-policy` `<str>`
+
+Router policy YAML of the server under test. Its latency targets and on-time goals decide which turns the metrics count as on time.
+
+### `--metrics-linger-seconds` `<float>`
+
+Keep /metrics up this long after the run, for a last scrape.
+<br/>_Default: `30.0`_
+
 <hr/>
 
 ## `aiperf session-replay dry-run`

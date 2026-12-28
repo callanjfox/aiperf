@@ -22,6 +22,9 @@ def run(
     read_timeout_seconds: float = 1800.0,
     shard: str = "0/1",
     start_at: float | None = None,
+    metrics_port: int | None = None,
+    metrics_policy: Path | None = None,
+    metrics_linger_seconds: float = 30.0,
 ) -> None:
     """Play a users schedule, closed loop, against a live server.
 
@@ -53,6 +56,11 @@ def run(
             send exactly the requests of an unsharded run.
         start_at: Start of the run as a wall time in ms since the epoch. Give every shard
             the same value. Defaults to now.
+        metrics_port: Serve live Prometheus metrics on this port, at /metrics, while the
+            run plays. Off by default.
+        metrics_policy: Router policy YAML of the server under test. Its latency targets
+            and on-time goals decide which turns the metrics count as on time.
+        metrics_linger_seconds: Keep /metrics up this long after the run, for a last scrape.
     """
     from aiperf.cli_utils import exit_on_error
 
@@ -74,6 +82,9 @@ def run(
             read_timeout_seconds=read_timeout_seconds,
             shard=shard,
             start_at=start_at,
+            metrics_port=metrics_port,
+            metrics_policy=metrics_policy,
+            metrics_linger_seconds=metrics_linger_seconds,
         )
 
 

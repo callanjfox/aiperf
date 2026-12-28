@@ -21,6 +21,7 @@ from typing import Any, Self
 
 import orjson
 
+from aiperf.session_replay.metrics import ReplayMetrics
 from aiperf.session_replay.requests import SessionRequest, build_request
 from aiperf.session_replay.transport import AttemptResult
 from aiperf.session_replay.users import ReadyRequest, UserReplay
@@ -113,6 +114,7 @@ class ReplayDriver:
     send: Send
     recorder: ReplayRecorder
     clock: RunClock
+    metrics: ReplayMetrics
     _in_flight: int = field(init=False, default=0)
     _progress: asyncio.Event = field(init=False, default_factory=asyncio.Event)
     """Set when a request is sent or ends: both can make other requests ready."""
@@ -138,6 +140,7 @@ class ReplayDriver:
         self.users.dispatched(ready, arrival_ms)
         self._progress.set()
         self._record_attempt(request, "offer", arrival_ms)
+        self.metrics.offered(ready, request)
         result, refusals = await self._send_until_accepted(request)
         end_ms = self.clock.now_ms()
         self._record_request(
@@ -155,6 +158,7 @@ class ReplayDriver:
             self.users.completed(ready, end_ms)
         else:
             self.users.failed(ready, end_ms)
+        self.metrics.ended(ready, request, result, arrival_ms=arrival_ms, end_ms=end_ms)
         self._in_flight -= 1
         self._progress.set()
 
@@ -169,16 +173,18 @@ class ReplayDriver:
                 return result, refusals
             refusals += 1
             self._record_attempt(request, "refused", self.clock.now_ms())
+            self.metrics.refused(request, refusals)
             retry_at_ms = self.clock.now_ms() + retry_delay_ms(refusals)
             if retry_at_ms >= self.users.schedule.horizon_ms:
                 result.error = "retry at or after the horizon"
                 return result, refusals
             await self.clock.sleep_until(retry_at_ms)
             self._record_attempt(request, "retry", self.clock.now_ms())
+            self.metrics.retried(request)
 
     async def _attempt(self, request: SessionRequest) -> AttemptResult:
         try:
-            return await self.send(request, lambda: None)
+            return await self.send(request, lambda: self.metrics.first_token(request))
         except Exception as e:
             return AttemptResult(0, error=f"{type(e).__name__}: {e}")
 

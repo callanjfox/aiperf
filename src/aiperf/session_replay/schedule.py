@@ -75,6 +75,8 @@ class ReplayTemplate:
     """Each session's last request in the order the session sends them."""
     parent_session: dict[str, str]
     """The parent of each sub-agent session. Root sessions are absent."""
+    root_session: dict[str, str]
+    """The root above each session. A root session maps to itself."""
 
     def prompt_blocks(self, index: int) -> list[int]:
         """The block ranks of a request's whole prompt."""
@@ -241,11 +243,14 @@ def _parse_template(row: dict, where: str, block_size: int) -> ReplayTemplate:
     roots = [i for i, request in enumerate(requests) if not request.dependencies]
     if requests and not roots:
         raise ValueError(f"{where}: a template needs a request without dependencies")
+    last_request = {requests[i].session_id: i for i in _send_order(requests)}
+    parent_session = _parent_sessions(requests)
     return ReplayTemplate(
         requests=requests,
         roots=roots,
-        last_request={requests[i].session_id: i for i in _send_order(requests)},
-        parent_session=_parent_sessions(requests),
+        last_request=last_request,
+        parent_session=parent_session,
+        root_session={s: _root_session(s, parent_session) for s in last_request},
     )
 
 
@@ -356,6 +361,15 @@ def _parent_sessions(requests: list[TemplateRequest]) -> dict[str, str]:
             parent, spawner.get(request.session_id, parent)
         )
     return {session: requests[i].session_id for session, i in spawner.items()}
+
+
+def _root_session(session: str, parent_session: dict[str, str]) -> str:
+    """Follow parent links up to the root, stopping at a loop."""
+    seen = {session}
+    while (parent := parent_session.get(session)) is not None and parent not in seen:
+        seen.add(parent)
+        session = parent
+    return session
 
 
 def _load_hints(path: Path, doc: dict) -> dict[str, dict[str, int]]:

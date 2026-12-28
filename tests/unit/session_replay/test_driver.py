@@ -20,8 +20,10 @@ from aiperf.session_replay.driver import (
     retry_delay_ms,
 )
 from aiperf.session_replay.dry_run import describe_request, dry_run
+from aiperf.session_replay.metrics import ReplayMetrics
 from aiperf.session_replay.requests import SessionRequest
 from aiperf.session_replay.schedule import ReplaySchedule
+from aiperf.session_replay.targets import OnTimeTargets
 from aiperf.session_replay.transport import AttemptResult
 from aiperf.session_replay.users import UserReplay
 from tests.unit.session_replay.conftest import MakeSchedule, one_template, user
@@ -44,11 +46,13 @@ async def play(
     """Run a schedule. Returns its request records and its attempt records."""
     clock = RunClock()
     with ReplayRecorder(output / "run") as recorder:
+        users = UserReplay(schedule, shard)
         driver = ReplayDriver(
-            UserReplay(schedule, shard),
+            users,
             lambda request, on_first_token: server(request, clock),
             recorder,
             clock,
+            ReplayMetrics(users, clock.now_ms, OnTimeTargets()),
         )
         await driver.run()
     return tuple(

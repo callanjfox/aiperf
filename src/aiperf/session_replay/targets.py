@@ -1,0 +1,59 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+"""On-time targets, read from the router policy file that the server runs."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Self
+
+from ruamel.yaml import YAML
+
+
+@dataclass(slots=True, frozen=True)
+class OnTimeTarget:
+    """What makes a turn on time, and how often it should be."""
+
+    ttft_ms: float | None
+    """Longest wait for the first token. ``None`` is not checked."""
+    itl_ms: float | None
+    """Largest mean time between tokens. ``None`` is not checked."""
+    goal: float = 1.0
+    """Share of served turns that should be on time."""
+
+    def is_met(self, ttft_ms: float | None, itl_ms: float | None) -> bool:
+        """Whether a served turn was on time."""
+        if self.ttft_ms is not None and (ttft_ms is None or ttft_ms > self.ttft_ms):
+            return False
+        return self.itl_ms is None or itl_ms is None or itl_ms <= self.itl_ms
+
+
+@dataclass(slots=True, frozen=True)
+class OnTimeTargets:
+    """The targets of every tier and policy class. Empty without a policy file."""
+
+    policy_classes: dict[str, dict[str, Any]] = field(default_factory=dict)
+    """The policy file's classes, by name."""
+    goals: dict[str, dict[str, float]] = field(default_factory=dict)
+    """On-time goals by tier, then by policy class."""
+
+    @classmethod
+    def from_policy(cls, path: Path) -> Self:
+        """Read ``slo_ttft_ms`` and ``slo_itl_ms`` of each entry of ``policy_classes``,
+        and the goals in ``request_classifier.parameters.admission.targets``."""
+        doc = YAML(typ="safe").load(path.read_text(encoding="utf-8")) or {}
+        section = doc
+        for key in ("request_classifier", "parameters", "admission", "targets"):
+            section = section.get(key) or {}
+        classes = {entry["name"]: entry for entry in doc.get("policy_classes") or ()}
+        return cls(classes, section)
+
+    def get(self, tier: str, policy_class: str) -> OnTimeTarget | None:
+        """The target of a tier and class, or ``None`` if the class sets none."""
+        entry = self.policy_classes.get(policy_class, {})
+        ttft_ms, itl_ms = entry.get("slo_ttft_ms"), entry.get("slo_itl_ms")
+        if ttft_ms is None and itl_ms is None:
+            return None
+        goal = self.goals.get(tier, {}).get(policy_class, 1.0)
+        return OnTimeTarget(ttft_ms, itl_ms, goal)
