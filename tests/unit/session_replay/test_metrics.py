@@ -284,7 +284,7 @@ class TestAgents:
         for at_s, root, subagent, why in (
             (4, S.WAITING, None, "r0 sent"),
             (8.5, S.WAITING_LATE, None, "past the 8 s TTFT target"),
-            (9.5, S.STREAMING_BEHIND, None, "r0's first token was late"),
+            (9.5, S.STREAMING_LATE, None, "r0's first token was late"),
             (11, S.BETWEEN_TURNS_BEHIND, S.REFUSED, "0 of 1 on time, goal 0.5"),
             (12.5, S.BETWEEN_TURNS_BEHIND, S.STREAMING, "r1 served in time"),
             (13.5, S.STREAMING_BEHIND, S.FINISHED, "in time, but still 0 of 1"),

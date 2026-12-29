@@ -40,12 +40,16 @@ class AgentState(IntEnum):
     STREAMING = 5
     REFUSED = 6
     FINISHED = 7
-    STREAMING_BEHIND = 8
+    STREAMING_LATE = 8
+    """The first token came after the TTFT target."""
+    STREAMING_BEHIND = 9
+    """The first token was in time, but the agent is behind its on-time goal."""
 
 
 _WORST_FIRST = (
     AgentState.REFUSED,
     AgentState.WAITING_LATE,
+    AgentState.STREAMING_LATE,
     AgentState.STREAMING_BEHIND,
     AgentState.WAITING,
     AgentState.STREAMING,
@@ -127,8 +131,9 @@ class ReplayAgent:
         ttft_ms = self.target.ttft_ms if self.target is not None else None
         late = ttft_ms is not None and waited_ms > ttft_ms
         if streaming:
-            late = late or behind
-            return AgentState.STREAMING_BEHIND if late else AgentState.STREAMING
+            if late:
+                return AgentState.STREAMING_LATE
+            return AgentState.STREAMING_BEHIND if behind else AgentState.STREAMING
         return AgentState.WAITING_LATE if late else AgentState.WAITING
 
 

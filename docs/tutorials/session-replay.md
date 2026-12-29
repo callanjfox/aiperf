@@ -161,7 +161,7 @@ Any other failure ends the play: its unsent requests are dropped, and the user s
 
 | Metric | Value |
 |---|---|
-| `aiperf_m1_agent_state` | 1 between turns, 2 between turns and behind its on-time goal, 3 waiting for a first token, 4 waiting past the TTFT target, 5 receiving output, 6 refused and waiting to retry, 7 finished, 8 receiving output after a late first token or while behind its goal |
+| `aiperf_m1_agent_state` | 1 between turns, 2 between turns and behind its on-time goal, 3 waiting for a first token, 4 waiting past the TTFT target, 5 receiving output, 6 refused and waiting to retry, 7 finished, 8 receiving output after a late first token, 9 receiving output after a first token in time, but behind its on-time goal |
 | `aiperf_m1_agent_last_ttft_seconds` | TTFT of its latest turn that got a first token |
 | `aiperf_m1_agent_turns_sent` | Turns sent |
 | `aiperf_m1_agent_turns` | Turns served |
