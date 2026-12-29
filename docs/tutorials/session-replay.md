@@ -94,6 +94,7 @@ Headers:
 | `x-dynamo-session-final` | `true` | The last request of a session |
 | `x-dynamo-turn-id` | `cp<user><entry>:<request id>`, the same on every retry | Every request |
 | `x-request-id` | The turn id | Every request |
+| `x-dynamo-hint-compacted` | `true` | The first request after a compaction, if the schedule sets `hints.compaction` |
 
 Hints go in the body under `nvext.agent_hints`:
 
@@ -102,6 +103,14 @@ Hints go in the body under `nvext.agent_hints`:
 | `osl` | Output tokens to expect | `osl` |
 | `next_request_ms` | Think time before the session's next turn | `next_turn` |
 | `next_new_tokens` | New input tokens in the next turn | `next_turn` |
+
+### Compaction
+
+Coding agents shorten a long conversation by replacing it with a summary. The session's next prompt is then smaller, and a scheduler no longer has to reserve KV cache for the old size.
+
+Traces do not record when this happened, so it is worked out from the prompt sizes. A request is marked when its prompt is at least 5% smaller than the session's previous one and none of the session's next three requests gets back above 95% of the old size. A smaller prompt that soon grows back is a side request or a small edit, and is not marked.
+
+The mark is off unless the schedule sets `"compaction": true` in `hints`. It needs no `hint_values`, and noise does not apply to it.
 
 ### Hint Noise
 

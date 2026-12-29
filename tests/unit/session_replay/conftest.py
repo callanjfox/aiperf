@@ -64,6 +64,7 @@ def write_schedule(tmp_path: Path) -> WriteSchedule:
         *plan: dict[str, Any],
         templates: list[dict[str, Any]] = TEMPLATES,
         hints: list[dict[str, Any]] | None = HINTS,
+        compaction: bool = False,
         **fields: Any,
     ) -> Path:
         header = {
@@ -85,6 +86,8 @@ def write_schedule(tmp_path: Path) -> WriteSchedule:
             _write_lines(tmp_path / "hints.jsonl", hints)
             doc["hints"] = {"osl": True, "next_turn": True}
             doc["hint_values"] = "hints.jsonl"
+        if compaction:
+            doc["hints"] = {**doc.get("hints", {}), "compaction": True}
         path = tmp_path / "schedule.json"
         path.write_bytes(orjson.dumps(doc | fields))
         return path

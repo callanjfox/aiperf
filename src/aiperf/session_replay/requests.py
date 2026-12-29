@@ -22,6 +22,7 @@ SESSION_HEADER = "x-dynamo-session-id"
 PARENT_SESSION_HEADER = "x-dynamo-parent-session-id"
 SESSION_FINAL_HEADER = "x-dynamo-session-final"
 TURN_ID_HEADER = "x-dynamo-turn-id"
+COMPACTED_HEADER = "x-dynamo-hint-compacted"
 REQUEST_ID_HEADER = "x-request-id"
 
 TOKEN_ID_RANGE = (1000, 30000)
@@ -79,6 +80,8 @@ def build_request(schedule: ReplaySchedule, ready: ReadyRequest) -> SessionReque
         headers[PARENT_SESSION_HEADER] = session_id(play.key, parent)
     if template.last_request[source.session_id] == ready.index:
         headers[SESSION_FINAL_HEADER] = "true"
+    if source.request_id in schedule.compacted:
+        headers[COMPACTED_HEADER] = "true"
     return SessionRequest(
         request_id=request_id,
         session_id=session,

@@ -31,6 +31,13 @@ HINTS_BY_SWITCH = {
     "next_turn": ("next_request_ms", "next_new_tokens"),
 }
 """The agent hints that each switch of the schedule's ``hints`` turns on."""
+COMPACTION_SWITCH = "compaction"
+"""The switch of ``hints`` that marks compacted prompts. It needs no hint values."""
+COMPACTION_MIN_DROP = 0.05
+"""The smallest drop in prompt size, as a share, that can be a compaction."""
+COMPACTION_CONFIRM_REQUESTS = 3
+"""A recorded drop counts only if this many later requests stay small too. This reads
+the trace to find past compactions; nothing is announced before it happens."""
 
 
 @dataclass(slots=True, frozen=True)
@@ -130,6 +137,8 @@ class ReplaySchedule:
     """Wait after a failed play before the user's next one."""
     hints: dict[str, dict[str, int]] = field(default_factory=dict)
     """Agent hints by template request id."""
+    compacted: frozenset[str] = frozenset()
+    """Template request ids that are the first of a shortened conversation."""
 
 
 def round_ms(value: float) -> int:
@@ -168,6 +177,9 @@ def load_schedule(path: Path, hint_noise: HintNoise = EXACT_HINTS) -> ReplaySche
             doc["loss_cooldown_s"], f"{path.name}: loss_cooldown_s"
         ),
         hints=_load_hints(path, doc, hint_noise),
+        compacted=_compacted_requests(templates)
+        if (doc.get("hints") or {}).get(COMPACTION_SWITCH)
+        else frozenset(),
     )
 
 
@@ -374,9 +386,33 @@ def _root_session(session: str, parent_session: dict[str, str]) -> str:
     return session
 
 
+def _compacted_requests(templates: list[ReplayTemplate]) -> frozenset[str]:
+    """Find the first request after each compaction, from the recorded prompt sizes.
+
+    Traces do not record compactions. A prompt that shrinks and soon grows back is a
+    side request or a small edit, so only a drop that lasts counts.
+    """
+    compacted: set[str] = set()
+    for template in templates:
+        sessions: dict[str, list[TemplateRequest]] = {}
+        for index in _send_order(template.requests):
+            request = template.requests[index]
+            sessions.setdefault(request.session_id, []).append(request)
+        for requests in sessions.values():
+            for position in range(1, len(requests)):
+                full = requests[position - 1].input_tokens * (1 - COMPACTION_MIN_DROP)
+                following = requests[
+                    position : position + 1 + COMPACTION_CONFIRM_REQUESTS
+                ]
+                if all(request.input_tokens <= full for request in following):
+                    compacted.add(requests[position].request_id)
+    return frozenset(compacted)
+
+
 def _load_hints(path: Path, doc: dict, noise: HintNoise) -> dict[str, dict[str, int]]:
     """Read the hint values file, keeping the hints that the schedule switches on."""
-    switches = doc.get("hints") or {}
+    switches = dict(doc.get("hints") or {})
+    switches.pop(COMPACTION_SWITCH, None)
     unknown = set(switches) - set(HINTS_BY_SWITCH)
     if unknown:
         raise ValueError(f"{path.name}: unknown hints {sorted(unknown)}")

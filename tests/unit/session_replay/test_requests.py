@@ -6,9 +6,11 @@ from typing import Any
 
 import numpy as np
 import pytest
+from pytest import param
 
 from aiperf.session_replay.dry_run import dry_run
 from aiperf.session_replay.requests import (
+    COMPACTED_HEADER,
     SessionRequest,
     TokenPrompts,
     block_id,
@@ -148,3 +150,43 @@ def test_dry_run_matches_the_simulators_request_list(
         "agent_hints": {"osl": 2, "next_request_ms": 501, "next_new_tokens": 7}
     }
     assert (lines[0]["input_tokens"], lines[0]["max_tokens"]) == (8, 2)
+
+
+@pytest.mark.parametrize(
+    ("sizes", "compacted"),
+    [
+        param([100, 40, 50, 60, 70], [1], id="lasting-drop"),
+        param([100, 40, 101, 102], [], id="one-side-request"),
+        param([100, 40, 45, 50, 55, 101], [1], id="grows-back-later"),
+        param([100, 96, 96, 96, 96], [], id="small-edit"),
+        param([100, 95, 95, 95, 95], [1], id="smallest-compaction"),
+        param([100, 40, 50, 60, 70, 110, 30, 35], [1, 6], id="twice"),
+        param([10, 20, 30], [], id="only-grows"),
+    ],
+)  # fmt: skip
+def test_compacted_header_marks_only_drops_that_last(
+    make_schedule: MakeSchedule, sizes: list[int], compacted: list[int]
+) -> None:
+    # Row 10 sorts before row 2 as text, so give rows in text order to check that
+    # the send order is used.
+    names = [f"r{9 + i}" for i in range(len(sizes))]
+    order = sorted(range(len(sizes)), key=lambda i: names[i])
+    row = {i: position for position, i in enumerate(order)}
+    nodes = [
+        [names[i], "s", sizes[i], 1, 0.0,
+         [[row[i - 1], 1, 0.0, 0]] if i else [], -1, 0, list(range(28))]
+        for i in order
+    ]  # fmt: skip
+    templates = one_template(*nodes, blocks=28)
+
+    marked = make_schedule(
+        user("gold", 0), templates=templates, hints=None, compaction=True
+    )
+    unmarked = make_schedule(user("gold", 0), templates=templates, hints=None)
+
+    expected = {names[i] for i in compacted}
+    sent = [
+        r["headers"] | {"id": r["request_id"].split(":")[-1]} for r in dry_run(marked)
+    ]
+    assert {h["id"] for h in sent if h.get(COMPACTED_HEADER) == "true"} == expected
+    assert all(COMPACTED_HEADER not in r["headers"] for r in dry_run(unmarked))
