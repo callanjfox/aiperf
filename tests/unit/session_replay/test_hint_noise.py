@@ -11,6 +11,7 @@ from pytest import param
 
 from aiperf.session_replay.dry_run import dry_run
 from aiperf.session_replay.hint_noise import HintNoise
+from aiperf.session_replay.requests import HINT_HEADERS
 from aiperf.session_replay.schedule import load_schedule
 from tests.unit.session_replay.conftest import MakeSchedule, WriteSchedule, user
 
@@ -67,12 +68,20 @@ def test_hint_noise_changes_nothing_but_the_hints(make_schedule: MakeSchedule) -
         lines = dry_run(
             make_schedule(user("gold", 0, 1), user("silver", 0), noise=noise)
         )
-        return lines, [line.pop("nvext") for line in lines]
+        hints = [
+            [line.pop("nvext")]
+            + [line["headers"].pop(name, None) for name in HINT_HEADERS.values()]
+            for line in lines
+        ]
+        return lines, hints
 
     exact, exact_hints = requests(HintNoise())
     noisy, noisy_hints = requests(HintNoise(0.9, 3))
-    assert noisy == exact, "same requests, times, max_tokens and headers"
-    assert noisy_hints != exact_hints
+    assert noisy == exact, "same requests, times, max_tokens and other headers"
+    assert all(
+        any(a[i] != b[i] for a, b in zip(noisy_hints, exact_hints, strict=True))
+        for i in range(1 + len(HINT_HEADERS))
+    )
 
 
 def test_hint_noise_stays_within_its_range_and_centred() -> None:

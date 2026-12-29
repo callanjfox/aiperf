@@ -50,7 +50,23 @@ def test_build_request_sends_identity_and_turn_headers(
         "x-dynamo-session-id": "cp000000000000:t0:main",
         "x-dynamo-turn-id": "cp000000000000:t0:r0",
         "x-request-id": "cp000000000000:t0:r0",
+        "x-dynamo-hint-next-request-ms": "501",
+        "x-dynamo-hint-next-new-tokens": "7",
     }
+    assert request.agent_hints == {"osl": 2}, "the body has the other hints"
+
+
+def test_next_turn_headers_are_left_out_without_a_next_turn(
+    make_schedule: MakeSchedule,
+) -> None:
+    schedule = make_schedule(user("gold", 0))
+    sent = {
+        key: [name for name in headers if name.startswith("x-dynamo-hint-next-")]
+        for key, headers in headers_by_request(schedule).items()
+    }
+    both = ["x-dynamo-hint-next-request-ms", "x-dynamo-hint-next-new-tokens"]
+    assert sent == {"t0:r0": both, "t0:r1": [], "t0:r2": []}
+    assert schedule.hints["t0:r0"]["next_request_ms"] == 501, "the schedule is kept"
 
 
 def test_final_header_is_on_each_sessions_last_request(
@@ -146,9 +162,9 @@ def test_dry_run_matches_the_simulators_request_list(
         (2501, "cp000000000001:t1:r0"),
         (2501, "cp000001000001:t0:r2"),
     ]
-    assert lines[0]["nvext"] == {
-        "agent_hints": {"osl": 2, "next_request_ms": 501, "next_new_tokens": 7}
-    }
+    assert lines[0]["nvext"] == {"agent_hints": {"osl": 2}}
+    assert lines[0]["headers"]["x-dynamo-hint-next-request-ms"] == "501"
+    assert lines[0]["headers"]["x-dynamo-hint-next-new-tokens"] == "7"
     assert (lines[0]["input_tokens"], lines[0]["max_tokens"]) == (8, 2)
 
 

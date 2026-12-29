@@ -96,13 +96,13 @@ Headers:
 | `x-request-id` | The turn id | Every request |
 | `x-dynamo-hint-compacted` | `true` | The first request after a compaction, if the schedule sets `hints.compaction` |
 
-Hints go in the body under `nvext.agent_hints`:
+Hints:
 
-| Hint | Meaning | Schedule switch |
-| --- | --- | --- |
-| `osl` | Output tokens to expect | `osl` |
-| `next_request_ms` | Think time before the session's next turn | `next_turn` |
-| `next_new_tokens` | New input tokens in the next turn | `next_turn` |
+| Hint | Meaning | Sent as | Schedule switch |
+| --- | --- | --- | --- |
+| `osl` | Output tokens to expect | `nvext.agent_hints.osl` in the body | `osl` |
+| `next_request_ms` | Think time before the session's next turn | Header `x-dynamo-hint-next-request-ms` | `next_turn` |
+| `next_new_tokens` | New input tokens in the next turn | Header `x-dynamo-hint-next-new-tokens` | `next_turn` |
 
 ### Compaction
 

@@ -23,6 +23,11 @@ PARENT_SESSION_HEADER = "x-dynamo-parent-session-id"
 SESSION_FINAL_HEADER = "x-dynamo-session-final"
 TURN_ID_HEADER = "x-dynamo-turn-id"
 COMPACTED_HEADER = "x-dynamo-hint-compacted"
+HINT_HEADERS = {
+    "next_request_ms": "x-dynamo-hint-next-request-ms",
+    "next_new_tokens": "x-dynamo-hint-next-new-tokens",
+}
+"""Hints a scheduler reads from headers. The other hints go in the body."""
 REQUEST_ID_HEADER = "x-request-id"
 
 TOKEN_ID_RANGE = (1000, 30000)
@@ -41,6 +46,7 @@ class SessionRequest:
     user: int
     headers: dict[str, str]
     agent_hints: dict[str, int]
+    """The hints sent in the body."""
     input_tokens: int
     max_tokens: int
     block_ids: tuple[int, ...]
@@ -82,12 +88,16 @@ def build_request(schedule: ReplaySchedule, ready: ReadyRequest) -> SessionReque
         headers[SESSION_FINAL_HEADER] = "true"
     if source.request_id in schedule.compacted:
         headers[COMPACTED_HEADER] = "true"
+    hints = dict(schedule.hints.get(source.request_id, {}))
+    for name, header in HINT_HEADERS.items():
+        if name in hints:
+            headers[header] = str(hints.pop(name))
     return SessionRequest(
         request_id=request_id,
         session_id=session,
         user=play.user,
         headers=headers,
-        agent_hints=schedule.hints.get(source.request_id, {}),
+        agent_hints=hints,
         input_tokens=source.input_tokens,
         # Traces hold a few calls with no output, and servers reject max_tokens 0.
         max_tokens=max(1, source.output_tokens),
