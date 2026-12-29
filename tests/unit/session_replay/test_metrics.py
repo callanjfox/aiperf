@@ -17,7 +17,7 @@ from pytest import param
 from aiperf.session_replay.agents import LINGER_MS, AgentState
 from aiperf.session_replay.driver import ReplayDriver, ReplayRecorder, RunClock
 from aiperf.session_replay.metrics import ReplayMetrics, serve_metrics
-from aiperf.session_replay.requests import SessionRequest
+from aiperf.session_replay.requests import SessionRequest, build_request
 from aiperf.session_replay.schedule import ReplaySchedule
 from aiperf.session_replay.targets import OnTimeTarget, OnTimeTargets
 from aiperf.session_replay.transport import AttemptResult
@@ -327,6 +327,72 @@ class TestAgents:
         assert run.value("families_active", {"tier": "gold"}) == 1, "sub-agent to come"
         await playing
         assert run.value("families_active", {"tier": "gold"}) == 0
+
+    # fmt: off
+    @pytest.mark.parametrize(
+        "scrapes_at_s",
+        [
+            param([42], id="scraped-while-the-late-turn-is-in-flight"),
+            param([35, 42], id="scraped-before-the-late-turn-is-sent"),
+        ],
+    )
+    # fmt: on
+    async def test_session_that_sends_again_after_its_last_request_goes_on(
+        self, make_schedule: MakeSchedule, tmp_path: Path, scrapes_at_s: list[int]
+    ) -> None:
+        # r2 is the deepest request, so it carries session-final. r3 is sent 40 s later.
+        templates = one_template(
+            ["t0:r0", "t0:main", 4, 1, 0.0, [], -1, 0, [0]],
+            ["t0:r1", "t0:main", 4, 1, 0.0, [[0, 1, 0.0, 0]], -1, 0, [0]],
+            ["t0:r2", "t0:main", 4, 1, 0.0, [[1, 1, 0.0, 0]], -1, 0, [0]],
+            ["t0:r3", "t0:main", 4, 1, 0.0, [[0, 1, 40_000, 0]], -1, 0, [0]],
+        )
+
+        async def serve(
+            run: Run, request: SessionRequest, on_first_token: Callable[[], None]
+        ) -> None:
+            if request.request_id.endswith("r3"):
+                await asyncio.sleep(5)
+            on_first_token()
+
+        schedule = make_schedule(user("gold", 0), templates=templates, hints=None)
+        run = Run(schedule, tmp_path, serve)
+        playing = asyncio.create_task(run.play())
+        for at_s in scrapes_at_s:
+            await run.clock.sleep_until(at_s * 1_000)
+            generate_latest(run.metrics.registry)
+        assert run.state(ROOT) == AgentState.WAITING
+        await playing
+        assert run.state(ROOT) == AgentState.FINISHED
+        assert run.value("agent_turns", ROOT) == 4
+        for name in ("families_started_total", "families_finished_total"):
+            assert run.value(name, {"tier": "gold"}) == 1
+
+    def test_scrape_at_the_horizon_just_before_a_send_keeps_the_agent(
+        self, make_schedule: MakeSchedule
+    ) -> None:
+        schedule = make_schedule(user("gold", 0), templates=CHAIN, hints=None)
+        users, now_ms = UserReplay(schedule), 0.0
+        metrics = ReplayMetrics(users, lambda: now_ms, TARGETS)
+        users.start()
+        served = AttemptResult(200, output_tokens=2)
+        for _ in range(3):
+            (ready,) = users.pop_ready(now_ms)
+            request = build_request(schedule, ready)
+            if request.request_id.endswith("r2"):
+                # Taken before the horizon, sent after a scrape that is past it.
+                now_ms = schedule.horizon_ms
+                generate_latest(metrics.registry)
+            users.dispatched(ready, now_ms)
+            metrics.offered(ready, request)
+            if now_ms:
+                now_ms += LINGER_MS
+                generate_latest(metrics.registry)
+            users.completed(ready, now_ms)
+            metrics.ended(ready, request, served, arrival_ms=now_ms, end_ms=now_ms)
+        value = metrics.registry.get_sample_value
+        assert value("aiperf_m1_agent_state", ROOT) == AgentState.FINISHED
+        assert value("aiperf_m1_families_finished_total", {"tier": "gold"}) == 1
 
     async def test_horizon_finishes_an_agent_waiting_for_its_next_turn(
         self, make_schedule: MakeSchedule, tmp_path: Path

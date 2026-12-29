@@ -84,10 +84,10 @@ class ReplayAgent:
     member: str
     """``00`` for the root, then ``01``, ``02`` ... for sub-agents in start order."""
     target: OnTimeTarget | None
+    turns_left: int
+    """Requests of the session that have not ended."""
     turns: dict[str, AgentTurn] = field(default_factory=dict)
     """Requests in flight, by request id."""
-    sent_last: bool = False
-    """The last request of the session was sent."""
     sent: int = 0
     served: int = 0
     on_time: int = 0
@@ -175,9 +175,9 @@ class AgentMetrics(Collector):
         agent = self._agents.get(request.session_id)
         if agent is None:
             agent = self._start_agent(ready, request, tier=tier, target=target)
-        session = ready.play.template.requests[ready.index].session_id
+        # A scrape past the horizon can finish an agent that is about to send.
+        agent.finished_ms = None
         agent.sent += 1
-        agent.sent_last |= ready.play.template.last_request[session] == ready.index
         agent.turns[request.request_id] = AgentTurn(offered_ms=self._now_ms())
 
     def turn(self, request: SessionRequest) -> AgentTurn:
@@ -198,7 +198,8 @@ class AgentMetrics(Collector):
         del agent.turns[request.request_id]
         agent.served += served
         agent.on_time += on_time
-        if agent.sent_last and not agent.turns:
+        agent.turns_left -= 1
+        if agent.turns_left == 0:
             self._finish(agent, now_ms)
         if ready.play.settled:
             for family in list(self._families.values()):
@@ -241,7 +242,13 @@ class AgentMetrics(Collector):
         if session != root:
             member = 1 + sum(agent.role == SUBAGENT for agent in family.agents)
             self._subagents_started.labels(tier).inc()
-        agent = ReplayAgent(request.session_id, family, f"{member:02d}", target)
+        agent = ReplayAgent(
+            session_id=request.session_id,
+            family=family,
+            member=f"{member:02d}",
+            target=target,
+            turns_left=sum(r.session_id == session for r in play.template.requests),
+        )
         family.agents.append(agent)
         self._agents[agent.session_id] = agent
         return agent
