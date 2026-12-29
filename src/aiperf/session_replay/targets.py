@@ -35,19 +35,22 @@ class OnTimeTargets:
 
     policy_classes: dict[str, dict[str, Any]] = field(default_factory=dict)
     """The policy file's classes, by name."""
-    goals: dict[str, dict[str, float]] = field(default_factory=dict)
-    """On-time goals by tier, then by policy class."""
+    goals: dict[str, float] = field(default_factory=dict)
+    """On-time goals by tier."""
 
     @classmethod
     def from_policy(cls, path: Path) -> Self:
         """Read ``slo_ttft_ms`` and ``slo_itl_ms`` of each entry of ``policy_classes``,
-        and the goals in ``request_classifier.parameters.admission.targets``."""
+        and ``on_time`` of each tier in ``request_classifier.parameters.tiers``."""
         doc = YAML(typ="safe").load(path.read_text(encoding="utf-8")) or {}
-        section = doc
-        for key in ("request_classifier", "parameters", "admission", "targets"):
-            section = section.get(key) or {}
+        tiers = doc
+        for key in ("request_classifier", "parameters", "tiers"):
+            tiers = tiers.get(key) or {}
+        goals = {
+            name: tier["on_time"] for name, tier in tiers.items() if "on_time" in tier
+        }
         classes = {entry["name"]: entry for entry in doc.get("policy_classes") or ()}
-        return cls(classes, section)
+        return cls(classes, goals)
 
     def get(self, tier: str, policy_class: str) -> OnTimeTarget | None:
         """The target of a tier and class, or ``None`` if the class sets none."""
@@ -55,5 +58,5 @@ class OnTimeTargets:
         ttft_ms, itl_ms = entry.get("slo_ttft_ms"), entry.get("slo_itl_ms")
         if ttft_ms is None and itl_ms is None:
             return None
-        goal = self.goals.get(tier, {}).get(policy_class, 1.0)
+        goal = self.goals.get(tier, 1.0)
         return OnTimeTarget(ttft_ms, itl_ms, goal)

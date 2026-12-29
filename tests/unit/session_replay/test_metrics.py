@@ -27,7 +27,7 @@ from tests.unit.session_replay.conftest import MakeSchedule, one_template, user
 GOLD = {"tier": "gold", "policy_class": "standard"}
 SILVER = {"tier": "silver", "policy_class": "standard"}
 STANDARD = {"standard": {"slo_ttft_ms": 8_000, "slo_itl_ms": 40}}
-TARGETS = OnTimeTargets(STANDARD, {"gold": {"standard": 0.5}})
+TARGETS = OnTimeTargets(STANDARD, {"gold": 0.5})
 ROOT = {
     "tier": "gold",
     "family_id": "cp000000000000:t0:main",
@@ -129,9 +129,9 @@ policy_classes:
   - {name: open}
 request_classifier:
   parameters:
-    admission:
-      targets:
-        gold: {standard: 0.90}
+    tiers:
+      gold: {share: 8, on_time: 0.90}
+      bronze: {share: 1, class: best_effort}
 """
         )
         targets = OnTimeTargets.from_policy(policy)
