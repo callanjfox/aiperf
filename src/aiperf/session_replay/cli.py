@@ -60,6 +60,7 @@ def run_replay(
     start_at: float | None,
     metrics_port: int | None,
     metrics_policy: Path | None,
+    metrics_per_agent: bool,
     metrics_linger_seconds: float,
 ) -> None:
     """Play a schedule against a live server."""
@@ -82,7 +83,9 @@ def run_replay(
 
     async def _run() -> None:
         clock = RunClock(start_at)
-        metrics = ReplayMetrics(users, clock.now_ms, targets)
+        metrics = ReplayMetrics(
+            users, clock.now_ms, targets, per_agent=metrics_per_agent
+        )
         endpoint = (
             nullcontext()
             if metrics_port is None

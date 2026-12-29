@@ -34,11 +34,13 @@ ROOT = {
     "member": "00",
     "role": "root",
     "session": "cp000000000000:t0:main",
+    "parent": "",
 }
 SUBAGENT = ROOT | {
     "member": "01",
     "role": "subagent",
     "session": "cp000000000000:t0:sub",
+    "parent": "cp000000000000:t0:main",
 }
 
 # The turns run one after another: r0 on "main", r1 on its sub-agent, r2 on "main".
@@ -63,10 +65,13 @@ class Run:
         output: Path,
         serve: Callable[[Run, SessionRequest, Callable[[], None]], Awaitable[Any]],
         targets: OnTimeTargets = TARGETS,
+        per_agent: bool = True,
     ) -> None:
         self.clock = RunClock()
         self.users = UserReplay(schedule)
-        self.metrics = ReplayMetrics(self.users, self.clock.now_ms, targets)
+        self.metrics = ReplayMetrics(
+            self.users, self.clock.now_ms, targets, per_agent=per_agent
+        )
         self.output = output
         self.serve = serve
 
@@ -293,9 +298,56 @@ class TestAgents:
             assert run.value("agent_turns_sent", labels) == sent, "retries not counted"
             assert run.value("agent_turns", labels) == sent
             assert run.value("agent_turns_on_time", labels) == on_time
+        # Each session's latest turn. The refused one counts from its first attempt.
+        for labels, ttft_s in ((ROOT, 0), (SUBAGENT, 2)):
+            ttft = run.value("agent_last_ttft_seconds", labels)
+            assert ttft == pytest.approx(ttft_s, abs=0.01)
         await run.clock.sleep_until(run.clock.now_ms() + LINGER_MS)
         assert run.state(ROOT) is None
+        assert run.value("agent_last_ttft_seconds", ROOT) is None
         assert run.value("families_finished_total", {"tier": "gold"}) == 1
+
+    async def test_last_ttft_is_of_the_turn_sent_last(
+        self, make_schedule: MakeSchedule, tmp_path: Path
+    ) -> None:
+        # r0 gets its first token after r1, which was sent a second later.
+        templates = one_template(
+            ["t0:r0", "t0:main", 4, 1, 0.0, [], -1, 0, [0]],
+            ["t0:r1", "t0:main", 4, 1, 0.0, [[0, 0, 1_000, 0]], -1, 0, [0]],
+        )
+
+        async def serve(
+            run: Run, request: SessionRequest, on_first_token: Callable[[], None]
+        ) -> None:
+            await asyncio.sleep(5 if request.request_id.endswith("r0") else 2)
+            on_first_token()
+
+        schedule = make_schedule(user("gold", 0), templates=templates, hints=None)
+        run = Run(schedule, tmp_path, serve)
+        playing = asyncio.create_task(run.play())
+        await run.clock.sleep_until(2_000)
+        assert run.value("agent_last_ttft_seconds", ROOT) is None, "no token yet"
+        await playing
+        ttft = run.value("agent_last_ttft_seconds", ROOT)
+        assert ttft == pytest.approx(2, abs=0.01)
+
+    async def test_agents_are_only_counted_unless_asked_for(
+        self, make_schedule: MakeSchedule, tmp_path: Path
+    ) -> None:
+        schedule = make_schedule(user("gold", 0), templates=CHAIN, hints=None)
+        scrapes = []
+
+        async def serve(
+            run: Run, request: SessionRequest, on_first_token: Callable[[], None]
+        ) -> None:
+            on_first_token()
+            scrapes.append(generate_latest(run.metrics.registry).decode())
+
+        await Run(schedule, tmp_path, serve, per_agent=False).play()
+        assert len(scrapes) == 3
+        for scrape in scrapes:
+            assert "session=" not in scrape
+            assert 'aiperf_m1_agents_active{role="root",tier="gold"} 1.0' in scrape
 
     async def test_worst_of_parallel_requests_is_shown_and_all_must_end(
         self, make_schedule: MakeSchedule, tmp_path: Path
@@ -373,7 +425,7 @@ class TestAgents:
     ) -> None:
         schedule = make_schedule(user("gold", 0), templates=CHAIN, hints=None)
         users, now_ms = UserReplay(schedule), 0.0
-        metrics = ReplayMetrics(users, lambda: now_ms, TARGETS)
+        metrics = ReplayMetrics(users, lambda: now_ms, TARGETS, per_agent=True)
         users.start()
         served = AttemptResult(200, output_tokens=2)
         for _ in range(3):
@@ -432,7 +484,11 @@ class TestAgents:
         )
         schedule = make_schedule(user("gold", 0), templates=templates, hints=None)
         run = await Run(schedule, tmp_path, serve_at_once).play()
-        deep = SUBAGENT | {"member": "02", "session": "cp000000000000:t0:deep"}
+        deep = SUBAGENT | {
+            "member": "02",
+            "session": "cp000000000000:t0:deep",
+            "parent": SUBAGENT["session"],
+        }
         assert run.state(ROOT) == run.state(SUBAGENT) == run.state(deep) == 7
         tier = {"tier": "gold"}
         assert run.value("families_started_total", tier) == 1

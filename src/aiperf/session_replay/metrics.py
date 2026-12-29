@@ -55,7 +55,12 @@ class ReplayMetrics(Collector):
     """The run's Prometheus series, updated by the driver."""
 
     def __init__(
-        self, users: UserReplay, now_ms: Callable[[], float], targets: OnTimeTargets
+        self,
+        users: UserReplay,
+        now_ms: Callable[[], float],
+        targets: OnTimeTargets,
+        *,
+        per_agent: bool = False,
     ) -> None:
         disable_created_metrics()
         self.registry = CollectorRegistry()
@@ -64,7 +69,9 @@ class ReplayMetrics(Collector):
         self._labels = [(user.tier, user.policy_class) for user in users.schedule.users]
         self._targets = {pair: targets.get(*pair) for pair in self._labels}
         self._progress = [UserProgress() for _ in users.schedule.users]
-        self._agents = AgentMetrics(users.schedule, now_ms, self.registry)
+        self._agents = AgentMetrics(
+            users.schedule, now_ms, self.registry, per_agent=per_agent
+        )
         self.registry.register(self)
 
         def counter(name: str, text: str) -> Counter:
@@ -107,7 +114,7 @@ class ReplayMetrics(Collector):
 
     def first_token(self, request: SessionRequest) -> None:
         """A request's first token arrived."""
-        self._agents.turn(request).first_token_ms = self._now_ms()
+        self._agents.first_token(request)
 
     def refused(self, request: SessionRequest, refusals: int) -> None:
         """A request was refused for the n-th time."""

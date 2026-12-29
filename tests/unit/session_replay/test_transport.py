@@ -226,6 +226,7 @@ def replay(schedule: Path, output_prefix: Path, **options: Any) -> None:
         "start_at": None,
         "metrics_port": None,
         "metrics_policy": None,
+        "metrics_per_agent": False,
         "metrics_linger_seconds": 0,
     }
     run_replay(schedule, output_prefix=output_prefix, **(defaults | options))

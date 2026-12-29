@@ -3,8 +3,9 @@
 """Live Prometheus series per agent and per family of agents.
 
 An agent is one session of a play. A family is a root session and the sub-agents
-below it. An agent has series from its first request until ``LINGER_MS`` after it
-finishes, so their number follows the live agents, not the length of the run.
+below it. The series of single agents are an option, because there is a set of them
+for every live agent. An agent has them from its first request until ``LINGER_MS``
+after it finishes, so their number follows the live agents, not the length of the run.
 """
 
 from __future__ import annotations
@@ -83,6 +84,8 @@ class ReplayAgent:
     family: AgentFamily
     member: str
     """``00`` for the root, then ``01``, ``02`` ... for sub-agents in start order."""
+    parent: str
+    """The parent's ``x-dynamo-session-id``. Empty for a root."""
     target: OnTimeTarget | None
     turns_left: int
     """Requests of the session that have not ended."""
@@ -91,6 +94,8 @@ class ReplayAgent:
     sent: int = 0
     served: int = 0
     on_time: int = 0
+    last_ttft: tuple[float, float] | None = None
+    """When the latest turn with a first token was sent, and its TTFT, in ms."""
     finished_ms: float | None = None
 
     @property
@@ -135,9 +140,12 @@ class AgentMetrics(Collector):
         schedule: ReplaySchedule,
         now_ms: Callable[[], float],
         registry: CollectorRegistry,
+        *,
+        per_agent: bool,
     ) -> None:
         self._now_ms = now_ms
         self._horizon_ms = schedule.horizon_ms
+        self._per_agent = per_agent
         self._tiers = sorted({user.tier for user in schedule.users})
         self._agents: dict[str, ReplayAgent] = {}
         self._families: dict[str, AgentFamily] = {}
@@ -184,6 +192,16 @@ class AgentMetrics(Collector):
         """The state of a request in flight."""
         return self._agents[request.session_id].turns[request.request_id]
 
+    def first_token(self, request: SessionRequest) -> None:
+        """A request's first token arrived."""
+        agent = self._agents[request.session_id]
+        turn = agent.turns[request.request_id]
+        turn.first_token_ms = self._now_ms()
+        # Requests of one agent can overlap: a turn sent earlier is not the latest.
+        if agent.last_ttft is None or turn.offered_ms >= agent.last_ttft[0]:
+            ttft_ms = turn.first_token_ms - turn.offered_ms
+            agent.last_ttft = (turn.offered_ms, ttft_ms)
+
     def ended(
         self,
         ready: ReadyRequest,
@@ -213,7 +231,9 @@ class AgentMetrics(Collector):
             for family in self._families.values():
                 self._finish_idle_agents(family, now_ms)
         self._drop_finished(now_ms - LINGER_MS)
-        yield from self._agent_gauges(now_ms)
+        yield self._active_agents()
+        if self._per_agent:
+            yield from self._agent_gauges(now_ms)
         yield from self._family_gauges()
 
     def describe(self) -> list[GaugeMetricFamily]:
@@ -242,10 +262,12 @@ class AgentMetrics(Collector):
         if session != root:
             member = 1 + sum(agent.role == SUBAGENT for agent in family.agents)
             self._subagents_started.labels(tier).inc()
+        parent = play.template.parent_session.get(session)
         agent = ReplayAgent(
             session_id=request.session_id,
             family=family,
             member=f"{member:02d}",
+            parent="" if parent is None else session_id(play.key, parent),
             target=target,
             turns_left=sum(r.session_id == session for r in play.template.requests),
         )
@@ -287,8 +309,19 @@ class AgentMetrics(Collector):
             for key in gone:
                 del members[key]
 
+    def _active_agents(self) -> GaugeMetricFamily:
+        active = GaugeMetricFamily(
+            f"{PREFIX}agents_active", "Live agents.", labels=["tier", "role"]
+        )
+        live = {(tier, role): 0 for tier in self._tiers for role in (ROOT, SUBAGENT)}
+        for agent in self._agents.values():
+            live[agent.family.tier, agent.role] += agent.finished_ms is None
+        for key, count in live.items():
+            active.add_metric(key, count)
+        return active
+
     def _agent_gauges(self, now_ms: float) -> Iterator[GaugeMetricFamily]:
-        labels = ["tier", "family_id", "member", "role", "session"]
+        labels = ["tier", "family_id", "member", "role", "session", "parent"]
         states = "; ".join(
             f"{state.value} {state.name.lower().replace('_', ' ')}"
             for state in AgentState
@@ -305,10 +338,11 @@ class AgentMetrics(Collector):
         on_time = GaugeMetricFamily(
             f"{PREFIX}agent_turns_on_time", "On-time turns of the agent.", labels=labels
         )
-        active = GaugeMetricFamily(
-            f"{PREFIX}agents_active", "Live agents.", labels=["tier", "role"]
+        last_ttft = GaugeMetricFamily(
+            f"{PREFIX}agent_last_ttft_seconds",
+            "TTFT of the agent's latest turn that got a first token.",
+            labels=labels,
         )
-        live = {(tier, role): 0 for tier in self._tiers for role in (ROOT, SUBAGENT)}
         for agent in self._agents.values():
             family = agent.family
             values = [
@@ -317,15 +351,15 @@ class AgentMetrics(Collector):
                 agent.member,
                 agent.role,
                 agent.session_id,
+                agent.parent,
             ]
             state.add_metric(values, agent.state(now_ms))
             sent.add_metric(values, agent.sent)
             served.add_metric(values, agent.served)
             on_time.add_metric(values, agent.on_time)
-            live[family.tier, agent.role] += agent.finished_ms is None
-        for key, count in live.items():
-            active.add_metric(key, count)
-        yield from (state, sent, served, on_time, active)
+            if agent.last_ttft is not None:
+                last_ttft.add_metric(values, agent.last_ttft[1] / 1000.0)
+        yield from (state, sent, served, on_time, last_ttft)
 
     def _family_gauges(self) -> Iterator[GaugeMetricFamily]:
         active = GaugeMetricFamily(

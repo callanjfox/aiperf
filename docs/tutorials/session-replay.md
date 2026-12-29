@@ -155,7 +155,19 @@ Any other failure ends the play: its unsent requests are dropped, and the user s
 
 ## Live Metrics
 
-`--metrics-port` serves Prometheus metrics at `/metrics` while the run plays and for `--metrics-linger-seconds` after it. Per `tier` and `policy_class` they count turns sent, served, on time, refused, retried and failed, and measure TTFT, ITL and the wait between a user's turns. A retried turn is one turn, timed from its first attempt. `aiperf_m1_agent_state` shows what each live agent is doing.
+`--metrics-port` serves Prometheus metrics at `/metrics` while the run plays and for `--metrics-linger-seconds` after it. Per `tier` and `policy_class` they count turns sent, served, on time, refused, retried and failed, and measure TTFT, ITL and the wait between a user's turns. A retried turn is one turn, timed from its first attempt.
+
+`--metrics-per-agent` adds series for every live user and sub-agent, for a view of single users. They have the labels `tier`, `session`, `role` (`root` or `subagent`), `parent` (the parent's session id, empty for a root), `family_id` (the root's session id) and `member`:
+
+| Metric | Value |
+|---|---|
+| `aiperf_m1_agent_state` | 1 between turns, 2 between turns and behind its on-time goal, 3 waiting for a first token, 4 waiting past the TTFT target, 5 receiving output, 6 refused and waiting to retry, 7 finished, 8 receiving output after a late first token or while behind its goal |
+| `aiperf_m1_agent_last_ttft_seconds` | TTFT of its latest turn that got a first token |
+| `aiperf_m1_agent_turns_sent` | Turns sent |
+| `aiperf_m1_agent_turns` | Turns served |
+| `aiperf_m1_agent_turns_on_time` | Served turns that were on time |
+
+A request held by the server's scheduler and one being prefilled look the same to a client: both are waiting for a first token. The series of a finished agent go away 30 s after it ends.
 
 A turn is on time when it meets the latency targets in `--metrics-policy`, the server's router policy file. The client reads these keys:
 

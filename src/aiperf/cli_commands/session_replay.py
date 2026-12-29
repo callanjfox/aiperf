@@ -26,6 +26,7 @@ def run(
     start_at: float | None = None,
     metrics_port: int | None = None,
     metrics_policy: Path | None = None,
+    metrics_per_agent: bool = False,
     metrics_linger_seconds: float = 30.0,
 ) -> None:
     """Play a users schedule, closed loop, against a live server.
@@ -67,6 +68,9 @@ def run(
             run plays. Off by default.
         metrics_policy: Router policy YAML of the server under test. Its latency targets
             and on-time goals decide which turns the metrics count as on time.
+        metrics_per_agent: Also report every live user and sub-agent by itself: what it
+            is doing, its parent, its turns and its latest TTFT. This makes five series
+            for each of them, so it is off by default.
         metrics_linger_seconds: Keep /metrics up this long after the run, for a last scrape.
     """
     from aiperf.cli_utils import exit_on_error
@@ -93,6 +97,7 @@ def run(
             start_at=start_at,
             metrics_port=metrics_port,
             metrics_policy=metrics_policy,
+            metrics_per_agent=metrics_per_agent,
             metrics_linger_seconds=metrics_linger_seconds,
         )
 

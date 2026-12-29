@@ -7888,6 +7888,10 @@ Serve live Prometheus metrics on this port, at /metrics, while the run plays. Of
 
 Router policy YAML of the server under test. Its latency targets and on-time goals decide which turns the metrics count as on time.
 
+### `--metrics-per-agent`, `--no-metrics-per-agent`
+
+Also report every live user and sub-agent by itself: what it is doing, its parent, its turns and its latest TTFT. This makes five series for each of them, so it is off by default.
+
 ### `--metrics-linger-seconds` `<float>`
 
 Keep /metrics up this long after the run, for a last scrape.
