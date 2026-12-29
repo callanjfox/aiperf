@@ -7,16 +7,20 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Awaitable, Callable
 from itertools import count
 from pathlib import Path
+from unittest.mock import Mock
 
 import aiohttp
 import orjson
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
+from pytest import param
 
-from aiperf.session_replay.cli import parse_shard, write_dry_run
+from aiperf.common.environment import Environment
+from aiperf.session_replay.cli import parse_shard, run_replay, write_dry_run
 from aiperf.session_replay.requests import SessionRequest, TokenPrompts
 from aiperf.session_replay.transport import AttemptResult, CompletionsSender
+from aiperf.transports.aiohttp_client import create_tcp_connector
 from tests.unit.session_replay.conftest import WriteSchedule, user
 
 Handler = Callable[[web.Request], Awaitable[web.StreamResponse]]
@@ -139,3 +143,39 @@ def test_write_dry_run_writes_a_line_per_request(
     write_dry_run(write_schedule(user("gold", 0)), output)
     lines = [orjson.loads(line) for line in output.read_bytes().splitlines()]
     assert [line["request_id"][-2:] for line in lines] == ["r0", "r1", "r2"]
+
+
+# fmt: off
+@pytest.mark.parametrize(
+    ("setting", "expected"),
+    [
+        param(300, 15, id="default-is-capped"),
+        param(4, 4, id="lower-setting-applies"),
+    ],
+)
+# fmt: on
+def test_run_replay_drops_idle_connections_within_15_seconds(
+    write_schedule: WriteSchedule,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    setting: int,
+    expected: int,
+) -> None:
+    monkeypatch.setattr(Environment.HTTP, "KEEPALIVE_TIMEOUT", setting)
+    connector = Mock(side_effect=create_tcp_connector)
+    monkeypatch.setattr("aiperf.session_replay.cli.create_tcp_connector", connector)
+    run_replay(
+        write_schedule(user("gold", 1), horizon_s=0.1),
+        url="http://127.0.0.1:1",
+        model="m",
+        output_prefix=tmp_path / "run",
+        seed=0,
+        read_timeout_seconds=1,
+        shard="0/1",
+        start_at=None,
+        metrics_port=None,
+        metrics_policy=None,
+        metrics_linger_seconds=0,
+    )
+    assert connector.call_args.kwargs["keepalive_timeout"] == expected
+    assert (tmp_path / "run.jsonl").exists()

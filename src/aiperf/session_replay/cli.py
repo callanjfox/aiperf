@@ -12,6 +12,7 @@ import aiohttp
 import orjson
 
 from aiperf.common.bootstrap import register_sigusr1_faulthandler
+from aiperf.common.environment import Environment
 from aiperf.session_replay.driver import ReplayDriver, ReplayRecorder, RunClock
 from aiperf.session_replay.dry_run import dry_run
 from aiperf.session_replay.metrics import ReplayMetrics, serve_metrics
@@ -21,6 +22,10 @@ from aiperf.session_replay.targets import OnTimeTargets
 from aiperf.session_replay.transport import CompletionsSender
 from aiperf.session_replay.users import UserReplay
 from aiperf.transports.aiohttp_client import create_tcp_connector
+
+MAX_IDLE_CONNECTION_SECONDS = 15
+"""Longest a pooled connection is kept idle. ``AIPERF_HTTP_KEEPALIVE_TIMEOUT`` can lower
+it. A turn sent on a connection that the other side is closing fails and ends its play."""
 
 
 def parse_shard(text: str) -> tuple[int, int]:
@@ -76,7 +81,13 @@ def run_replay(
                     timeout=aiohttp.ClientTimeout(
                         total=None, sock_read=read_timeout_seconds
                     ),
-                    connector=create_tcp_connector(limit=0),
+                    connector=create_tcp_connector(
+                        limit=0,
+                        keepalive_timeout=min(
+                            Environment.HTTP.KEEPALIVE_TIMEOUT,
+                            MAX_IDLE_CONNECTION_SECONDS,
+                        ),
+                    ),
                 ) as session,
             ):
                 sender = CompletionsSender(
