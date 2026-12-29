@@ -19,6 +19,8 @@ def run(
     model: str,
     output_prefix: Path,
     seed: int = 0,
+    hint_noise: float = 0.2,
+    hint_noise_seed: int = 0,
     read_timeout_seconds: float = 1800.0,
     shard: str = "0/1",
     start_at: float | None = None,
@@ -47,9 +49,14 @@ def run(
         schedule: Users schedule file. Its templates and hint values are found next to it.
         url: Base URL of the server, without the /v1 path.
         model: Model name to send.
-        output_prefix: Path prefix of the record files. Writes PREFIX.jsonl with one
-            line per request and PREFIX.refusals.jsonl with one line per attempt event.
+        output_prefix: Path prefix of the output files. Writes PREFIX.jsonl with one
+            line per request, PREFIX.refusals.jsonl with one line per attempt event, and
+            PREFIX.settings.json with the options that decide what is sent.
         seed: Seed of the prompt token ids.
+        hint_noise: Largest relative error added to the agent hints, from 0 up to but not
+            including 1. With 0.2, each hint is off by its own factor between 0.8 and
+            1.2. The requests themselves do not change. 0 sends the exact hints.
+        hint_noise_seed: Seed of the hint noise.
         read_timeout_seconds: Fail a request when the server sends nothing for this long.
             It has to cover the time a request waits in the server's queue.
         shard: Play a share of the users, as I/N with I from 0. The N processes together
@@ -79,6 +86,8 @@ def run(
             model=model,
             output_prefix=output_prefix,
             seed=seed,
+            hint_noise=hint_noise,
+            hint_noise_seed=hint_noise_seed,
             read_timeout_seconds=read_timeout_seconds,
             shard=shard,
             start_at=start_at,
@@ -89,7 +98,13 @@ def run(
 
 
 @app.command
-def dry_run(schedule: Path, *, output: Path) -> None:
+def dry_run(
+    schedule: Path,
+    *,
+    output: Path,
+    hint_noise: float = 0.2,
+    hint_noise_seed: int = 0,
+) -> None:
     """List the requests a schedule sends, without a server.
 
     Assumes that every response ends at once and nothing is refused. Use it to inspect
@@ -101,6 +116,8 @@ def dry_run(schedule: Path, *, output: Path) -> None:
     Args:
         schedule: Users schedule file. Its templates and hint values are found next to it.
         output: JSON lines file to write, one line per request, sorted by send time.
+        hint_noise: Largest relative error added to the agent hints, as in run.
+        hint_noise_seed: Seed of the hint noise.
     """
     from aiperf.cli_utils import exit_on_error
 
@@ -113,4 +130,9 @@ def dry_run(schedule: Path, *, output: Path) -> None:
     ):
         from aiperf.session_replay.cli import write_dry_run
 
-        write_dry_run(schedule, output)
+        write_dry_run(
+            schedule,
+            output,
+            hint_noise=hint_noise,
+            hint_noise_seed=hint_noise_seed,
+        )

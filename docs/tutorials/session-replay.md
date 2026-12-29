@@ -103,6 +103,22 @@ Hints go in the body under `nvext.agent_hints`:
 | `next_request_ms` | Think time before the session's next turn | `next_turn` |
 | `next_new_tokens` | New input tokens in the next turn | `next_turn` |
 
+### Hint Noise
+
+The schedule knows the future exactly. A real client can only estimate it, so by default each hint is multiplied by a factor drawn evenly from 0.8 to 1.2. `--hint-noise` sets the largest relative error, from 0 up to but not including 1, and `--hint-noise-seed` picks another set of factors. The requests do not change: prompts, `max_tokens`, think times and order stay as scheduled.
+
+A factor depends only on the seed, the request id in the templates file, and the hint. Shards, retries and repeated runs therefore send the same hints. Results are whole numbers of at least 1, and a hint of 0 stays 0. A simulation can send the same hints with this rule:
+
+```text
+u      = first 8 bytes of sha256("<seed>:<request id>:<hint>"), as a big-endian integer, divided by 2^64
+factor = 1 + noise * (2 * u - 1)
+hint   = max(1, round(value * factor))
+```
+
+Use `--hint-noise 0` to send the exact hints. **The published session scheduling results used exact hints, so reproducing them needs `--hint-noise 0`.** So does a schedule whose hints file already contains noise, marked by `hint_noise` in the schedule: adding more is refused.
+
+`dry-run` takes the same two options, with the same defaults.
+
 ## Refusals and Failures
 
 A request answered with HTTP 429 is sent again, unchanged and with the same turn id, after 2 s. The wait doubles with each refusal, up to 30 s. A retry that would fall at or after the horizon is not sent, and the request is recorded with status 429.
@@ -125,6 +141,8 @@ Any other failure ends the play: its unsent requests are dropped, and the user s
 | `status`, `error`, `refusals` | Final HTTP status (0 without a response), error message, number of 429 answers |
 
 `PREFIX.refusals.jsonl` has one line per `offer`, `refused` and `retry` of a request, with its time `t` in seconds.
+
+`PREFIX.settings.json` is written at the start. It has the options that decide what is sent: `schedule`, `model`, `seed`, `shard`, `hint_noise` and `hint_noise_seed`.
 
 ## Live Metrics
 

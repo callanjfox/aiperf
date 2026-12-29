@@ -20,6 +20,8 @@ from typing import Any
 
 import orjson
 
+from aiperf.session_replay.hint_noise import EXACT_HINTS, HintNoise
+
 SCHEDULE_SCHEMA = "dynosim.users.schedule.timed"
 TEMPLATES_SCHEMA = "dynosim.users.templates"
 SPAWN_RELATION = 1
@@ -135,8 +137,8 @@ def round_ms(value: float) -> int:
     return math.floor(value + 0.5)
 
 
-def load_schedule(path: Path) -> ReplaySchedule:
-    """Read a schedule file, its templates and its hint values."""
+def load_schedule(path: Path, hint_noise: HintNoise = EXACT_HINTS) -> ReplaySchedule:
+    """Read a schedule file, its templates and its hint values, with noise on these."""
     doc = orjson.loads(path.read_bytes())
     if doc.get("schema") != SCHEDULE_SCHEMA:
         raise ValueError(
@@ -165,7 +167,7 @@ def load_schedule(path: Path) -> ReplaySchedule:
         loss_cooldown_ms=_seconds_to_ms(
             doc["loss_cooldown_s"], f"{path.name}: loss_cooldown_s"
         ),
-        hints=_load_hints(path, doc),
+        hints=_load_hints(path, doc, hint_noise),
     )
 
 
@@ -372,7 +374,7 @@ def _root_session(session: str, parent_session: dict[str, str]) -> str:
     return session
 
 
-def _load_hints(path: Path, doc: dict) -> dict[str, dict[str, int]]:
+def _load_hints(path: Path, doc: dict, noise: HintNoise) -> dict[str, dict[str, int]]:
     """Read the hint values file, keeping the hints that the schedule switches on."""
     switches = doc.get("hints") or {}
     unknown = set(switches) - set(HINTS_BY_SWITCH)
@@ -388,22 +390,27 @@ def _load_hints(path: Path, doc: dict) -> dict[str, dict[str, int]]:
         return {}
     if not doc.get("hint_values"):
         raise ValueError(f"{path.name}: hints need a hint_values file")
+    if noise.amount and doc.get("hint_noise"):
+        raise ValueError(
+            f"{path.name}: the hint_values file already has noise; "
+            "play it with --hint-noise 0"
+        )
     hints: dict[str, dict[str, int]] = {}
     for where, row in _json_lines(path.parent / doc["hint_values"]):
         request_id = row.pop("request_id", None)
         if not isinstance(request_id, str) or request_id in hints:
             raise ValueError(f"{where}: missing or repeated request_id {request_id!r}")
         hints[request_id] = {
-            name: value
+            name: round_ms(noise.apply(value, request_id, name))
             for name, value in _parse_hint_row(row, where).items()
             if name in enabled
         }
     return hints
 
 
-def _parse_hint_row(row: dict, where: str) -> dict[str, int]:
+def _parse_hint_row(row: dict, where: str) -> dict[str, float]:
     """Check one row's hints. A null value means the hint is absent."""
-    hints: dict[str, int] = {}
+    hints: dict[str, float] = {}
     known = {name for names in HINTS_BY_SWITCH.values() for name in names}
     for name, value in row.items():
         if name not in known:
@@ -413,5 +420,5 @@ def _parse_hint_row(row: dict, where: str) -> dict[str, int]:
         number = _non_negative(value, f"{where}: {name}")
         if name != "next_request_ms" and not number.is_integer():
             raise ValueError(f"{where}: {name} must be a whole number, got {value!r}")
-        hints[name] = round_ms(number)
+        hints[name] = number
     return hints

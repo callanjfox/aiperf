@@ -15,6 +15,7 @@ from aiperf.common.bootstrap import register_sigusr1_faulthandler
 from aiperf.common.environment import Environment
 from aiperf.session_replay.driver import ReplayDriver, ReplayRecorder, RunClock
 from aiperf.session_replay.dry_run import dry_run
+from aiperf.session_replay.hint_noise import HintNoise
 from aiperf.session_replay.metrics import ReplayMetrics, serve_metrics
 from aiperf.session_replay.requests import TokenPrompts
 from aiperf.session_replay.schedule import load_schedule
@@ -36,9 +37,11 @@ def parse_shard(text: str) -> tuple[int, int]:
     return int(index), int(count)
 
 
-def write_dry_run(schedule: Path, output: Path) -> None:
+def write_dry_run(
+    schedule: Path, output: Path, *, hint_noise: float, hint_noise_seed: int
+) -> None:
     """Write the requests a schedule sends as JSON lines."""
-    lines = dry_run(load_schedule(schedule))
+    lines = dry_run(load_schedule(schedule, HintNoise(hint_noise, hint_noise_seed)))
     options = orjson.OPT_SORT_KEYS | orjson.OPT_APPEND_NEWLINE
     output.write_bytes(b"".join(orjson.dumps(line, option=options) for line in lines))
 
@@ -50,6 +53,8 @@ def run_replay(
     model: str,
     output_prefix: Path,
     seed: int,
+    hint_noise: float,
+    hint_noise_seed: int,
     read_timeout_seconds: float,
     shard: str,
     start_at: float | None,
@@ -59,7 +64,16 @@ def run_replay(
 ) -> None:
     """Play a schedule against a live server."""
     register_sigusr1_faulthandler()
-    users = UserReplay(load_schedule(schedule), shard=parse_shard(shard))
+    noise = HintNoise(hint_noise, hint_noise_seed)
+    users = UserReplay(load_schedule(schedule, noise), shard=parse_shard(shard))
+    settings = {
+        "schedule": str(schedule),
+        "model": model,
+        "seed": seed,
+        "shard": shard,
+        "hint_noise": hint_noise,
+        "hint_noise_seed": hint_noise_seed,
+    }
     targets = (
         OnTimeTargets()
         if metrics_policy is None
@@ -74,7 +88,7 @@ def run_replay(
             if metrics_port is None
             else serve_metrics(metrics.registry, metrics_port, metrics_linger_seconds)
         )
-        with ReplayRecorder(output_prefix) as recorder:
+        with ReplayRecorder(output_prefix, settings) as recorder:
             async with (
                 endpoint,
                 aiohttp.ClientSession(

@@ -11,6 +11,7 @@ from typing import Any
 import orjson
 import pytest
 
+from aiperf.session_replay.hint_noise import EXACT_HINTS, HintNoise
 from aiperf.session_replay.schedule import ReplaySchedule, load_schedule
 
 # Template 0: "main" sends r0; r0's end releases r1, the only request of sub-agent
@@ -94,7 +95,13 @@ def write_schedule(tmp_path: Path) -> WriteSchedule:
 @pytest.fixture
 def make_schedule(write_schedule: WriteSchedule) -> MakeSchedule:
     """Write a schedule and load it."""
-    return lambda *plan, **fields: load_schedule(write_schedule(*plan, **fields))
+
+    def _make(
+        *plan: dict[str, Any], noise: HintNoise = EXACT_HINTS, **fields: Any
+    ) -> ReplaySchedule:
+        return load_schedule(write_schedule(*plan, **fields), noise)
+
+    return _make
 
 
 def _write_lines(path: Path, rows: list[dict[str, Any]]) -> None:

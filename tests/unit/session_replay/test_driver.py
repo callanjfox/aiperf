@@ -45,7 +45,7 @@ async def play(
 ) -> tuple[Records, Records]:
     """Run a schedule. Returns its request records and its attempt records."""
     clock = RunClock()
-    with ReplayRecorder(output / "run") as recorder:
+    with ReplayRecorder(output / "run", {}) as recorder:
         users = UserReplay(schedule, shard)
         driver = ReplayDriver(
             users,

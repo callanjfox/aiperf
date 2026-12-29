@@ -7849,11 +7849,21 @@ Model name to send.
 
 ### `--output-prefix` `<str>` _(Required)_
 
-Path prefix of the record files. Writes PREFIX.jsonl with one line per request and PREFIX.refusals.jsonl with one line per attempt event.
+Path prefix of the output files. Writes PREFIX.jsonl with one line per request, PREFIX.refusals.jsonl with one line per attempt event, and PREFIX.settings.json with the options that decide what is sent.
 
 ### `--seed` `<int>`
 
 Seed of the prompt token ids.
+<br/>_Default: `0`_
+
+### `--hint-noise` `<float>`
+
+Largest relative error added to the agent hints, from 0 up to but not including 1. With 0.2, each hint is off by its own factor between 0.8 and 1.2. The requests themselves do not change. 0 sends the exact hints.
+<br/>_Default: `0.2`_
+
+### `--hint-noise-seed` `<int>`
+
+Seed of the hint noise.
 <br/>_Default: `0`_
 
 ### `--read-timeout-seconds` `<float>`
@@ -7904,6 +7914,16 @@ Users schedule file. Its templates and hint values are found next to it.
 ### `--output` `<str>` _(Required)_
 
 JSON lines file to write, one line per request, sorted by send time.
+
+### `--hint-noise` `<float>`
+
+Largest relative error added to the agent hints, as in run.
+<br/>_Default: `0.2`_
+
+### `--hint-noise-seed` `<int>`
+
+Seed of the hint noise.
+<br/>_Default: `0`_
 
 <hr/>
 

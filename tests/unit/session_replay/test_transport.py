@@ -4,9 +4,11 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from itertools import count
 from pathlib import Path
+from typing import Any
 from unittest.mock import Mock
 
 import aiohttp
@@ -140,7 +142,9 @@ def test_write_dry_run_writes_a_line_per_request(
     write_schedule: WriteSchedule, tmp_path: Path
 ) -> None:
     output = tmp_path / "requests.jsonl"
-    write_dry_run(write_schedule(user("gold", 0)), output)
+    write_dry_run(
+        write_schedule(user("gold", 0)), output, hint_noise=0.0, hint_noise_seed=0
+    )
     lines = [orjson.loads(line) for line in output.read_bytes().splitlines()]
     assert [line["request_id"][-2:] for line in lines] == ["r0", "r1", "r2"]
 
@@ -164,18 +168,64 @@ def test_run_replay_drops_idle_connections_within_15_seconds(
     monkeypatch.setattr(Environment.HTTP, "KEEPALIVE_TIMEOUT", setting)
     connector = Mock(side_effect=create_tcp_connector)
     monkeypatch.setattr("aiperf.session_replay.cli.create_tcp_connector", connector)
-    run_replay(
-        write_schedule(user("gold", 1), horizon_s=0.1),
-        url="http://127.0.0.1:1",
-        model="m",
-        output_prefix=tmp_path / "run",
-        seed=0,
-        read_timeout_seconds=1,
-        shard="0/1",
-        start_at=None,
-        metrics_port=None,
-        metrics_policy=None,
-        metrics_linger_seconds=0,
-    )
+    replay(write_schedule(user("gold", 1), horizon_s=0.1), tmp_path / "run")
     assert connector.call_args.kwargs["keepalive_timeout"] == expected
     assert (tmp_path / "run.jsonl").exists()
+
+
+async def test_run_replay_shards_and_retries_send_the_hints_of_the_dry_run(
+    write_schedule: WriteSchedule, tmp_path: Path
+) -> None:
+    path = write_schedule(*[user("gold", 0)] * 3, horizon_s=10)
+    hints: dict[str, list[dict]] = {}
+
+    async def handler(request: web.Request) -> web.StreamResponse:
+        attempts = hints.setdefault(request.headers["x-request-id"], [])
+        attempts.append((await request.json())["nvext"])
+        if len(attempts) == 1 and request.headers["x-request-id"].endswith("r0"):
+            return web.Response(status=429)
+        return await stream(text("a"))(request)
+
+    app = web.Application()
+    app.router.add_post("/v1/completions", handler)
+    noise = {"hint_noise": 0.9, "hint_noise_seed": 3}
+    async with TestServer(app) as server:
+        url = str(server.make_url("/"))
+        async with asyncio.TaskGroup() as shards:
+            for i in range(2):
+                options = {"url": url, "shard": f"{i}/2", "seed": 5, **noise}
+                prefix = tmp_path / f"run.{i}"
+                shards.create_task(asyncio.to_thread(replay, path, prefix, **options))
+    write_dry_run(path, tmp_path / "dry.jsonl", **noise)
+    listed = [orjson.loads(x) for x in (tmp_path / "dry.jsonl").read_bytes().splitlines()]
+    assert len(hints) == 9
+    for line in listed:
+        attempts = hints[line["request_id"]]
+        assert len(attempts) == (2 if line["request_id"].endswith("r0") else 1)
+        assert all(sent == line["nvext"] for sent in attempts)
+    assert orjson.loads((tmp_path / "run.1.settings.json").read_bytes()) == {
+        "schedule": str(path),
+        "model": "m",
+        "seed": 5,
+        "shard": "1/2",
+        "hint_noise": 0.9,
+        "hint_noise_seed": 3,
+    }
+
+
+def replay(schedule: Path, output_prefix: Path, **options: Any) -> None:
+    """``run_replay`` with exact hints and without metrics, unless told otherwise."""
+    defaults: dict[str, Any] = {
+        "url": "http://127.0.0.1:1",
+        "model": "m",
+        "seed": 0,
+        "hint_noise": 0.0,
+        "hint_noise_seed": 0,
+        "read_timeout_seconds": 1,
+        "shard": "0/1",
+        "start_at": None,
+        "metrics_port": None,
+        "metrics_policy": None,
+        "metrics_linger_seconds": 0,
+    }
+    run_replay(schedule, output_prefix=output_prefix, **(defaults | options))

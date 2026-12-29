@@ -76,10 +76,17 @@ class RunClock:
 
 
 class ReplayRecorder:
-    """Writes ``<prefix>.jsonl`` and ``<prefix>.refusals.jsonl``, a line at a time."""
+    """Writes a run's files.
 
-    def __init__(self, prefix: Path) -> None:
+    ``<prefix>.settings.json`` at the start, then ``<prefix>.jsonl`` and
+    ``<prefix>.refusals.jsonl`` a line at a time.
+    """
+
+    def __init__(self, prefix: Path, settings: dict[str, Any]) -> None:
         prefix.parent.mkdir(parents=True, exist_ok=True)
+        prefix.with_name(f"{prefix.name}.settings.json").write_bytes(
+            orjson.dumps(settings, option=orjson.OPT_INDENT_2)
+        )
         self._requests = prefix.with_name(f"{prefix.name}.jsonl").open("wb")
         self._refusals = prefix.with_name(f"{prefix.name}.refusals.jsonl").open("wb")
 

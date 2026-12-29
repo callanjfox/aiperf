@@ -71,7 +71,7 @@ class Run:
         self.serve = serve
 
     async def play(self) -> Run:
-        with ReplayRecorder(self.output / "run") as recorder:
+        with ReplayRecorder(self.output / "run", {}) as recorder:
             await ReplayDriver(
                 self.users, self._send, recorder, self.clock, self.metrics
             ).run()
