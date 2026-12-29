@@ -19,6 +19,7 @@ from prometheus_client import (
     CONTENT_TYPE_LATEST,
     CollectorRegistry,
     Counter,
+    Gauge,
     Histogram,
     disable_created_metrics,
     generate_latest,
@@ -89,6 +90,10 @@ class ReplayMetrics(Collector):
         self._retries = counter("retries", "Attempts after a refusal.")
         self._errors = counter("errors", "Turns that ended without being served.")
         self._output = counter("output_tokens", "Output tokens of served turns.")
+        self._on_time_output = counter(
+            "on_time_output_tokens",
+            "Output tokens of served turns within their targets.",
+        )
         self._ttft = histogram("ttft_seconds", "TTFT of served turns.", TTFT_BUCKETS)
         self._itl = histogram("itl_seconds", "Mean ITL of served turns.", ITL_BUCKETS)
         self._wait = histogram(
@@ -97,6 +102,7 @@ class ReplayMetrics(Collector):
             WAIT_BUCKETS,
         )
         self._create_series()
+        self._report_targets(targets)
 
     def offered(self, ready: ReadyRequest, request: SessionRequest) -> None:
         """A request was first sent."""
@@ -165,6 +171,7 @@ class ReplayMetrics(Collector):
         target = self._targets[labels]
         on_time = target is not None and target.is_met(ttft_ms, result.itl_ms)
         self._on_time.labels(*labels).inc(on_time)
+        self._on_time_output.labels(*labels).inc(result.output_tokens * on_time)
         return on_time
 
     def _create_series(self) -> None:
@@ -178,11 +185,40 @@ class ReplayMetrics(Collector):
                 self._retries,
                 self._errors,
                 self._output,
+                self._on_time_output,
                 self._ttft,
                 self._itl,
                 self._wait,
             ):
                 metric.labels(*labels)
+
+    def _report_targets(self, targets: OnTimeTargets) -> None:
+        """What turns are judged by. A target or goal that is not set has no series."""
+
+        def gauge(name: str, text: str, labels: tuple[str, ...]) -> Gauge:
+            return Gauge(PREFIX + name, text, labels, registry=self.registry)
+
+        order = gauge(
+            "tier_order", "Place of the tier in the policy file, from 0.", ("tier",)
+        )
+        goal = gauge(
+            "on_time_goal_ratio",
+            "Share of the tier's turns that should be on time. None for best effort.",
+            ("tier",),
+        )
+        ttft = gauge("ttft_target_seconds", "Longest TTFT of an on-time turn.", LABELS)
+        itl = gauge("itl_target_seconds", "Largest ITL of an on-time turn.", LABELS)
+        used = {tier for tier, _ in self._targets}
+        listed = [tier for tier in targets.tiers if tier in used]
+        for place, tier in enumerate(listed + sorted(used.difference(listed))):
+            order.labels(tier).set(place)
+            if tier in targets.goals:
+                goal.labels(tier).set(targets.goals[tier])
+        for labels, target in self._targets.items():
+            if target is not None and target.ttft_ms is not None:
+                ttft.labels(*labels).set(target.ttft_ms / 1000.0)
+            if target is not None and target.itl_ms is not None:
+                itl.labels(*labels).set(target.itl_ms / 1000.0)
 
     def collect(self) -> Iterator[GaugeMetricFamily]:
         """The user gauges, as of now."""

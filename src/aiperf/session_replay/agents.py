@@ -56,6 +56,16 @@ _WORST_FIRST = (
 )
 
 
+TURN_STATES = (
+    AgentState.WAITING,
+    AgentState.WAITING_LATE,
+    AgentState.STREAMING,
+    AgentState.STREAMING_LATE,
+    AgentState.REFUSED,
+)
+"""The states of ``turns_in_flight``."""
+
+
 @dataclass(slots=True)
 class AgentTurn:
     """A request in flight."""
@@ -113,6 +123,7 @@ class ReplayAgent:
             return AgentState.FINISHED
         behind = (
             self.target is not None
+            and self.target.goal is not None
             and self.served > 0
             and self.on_time / self.served < self.target.goal
         )
@@ -120,10 +131,13 @@ class ReplayAgent:
             return (
                 AgentState.BETWEEN_TURNS_BEHIND if behind else AgentState.BETWEEN_TURNS
             )
-        states = [self._turn_state(t, now_ms, behind) for t in self.turns.values()]
+        states = [self.turn_state(t, now_ms, behind) for t in self.turns.values()]
         return min(states, key=_WORST_FIRST.index)
 
-    def _turn_state(self, turn: AgentTurn, now_ms: float, behind: bool) -> AgentState:
+    def turn_state(
+        self, turn: AgentTurn, now_ms: float, behind: bool = False
+    ) -> AgentState:
+        """The state of one request in flight."""
         if turn.backing_off:
             return AgentState.REFUSED
         streaming = turn.first_token_ms is not None
@@ -237,6 +251,7 @@ class AgentMetrics(Collector):
                 self._finish_idle_agents(family, now_ms)
         self._drop_finished(now_ms - LINGER_MS)
         yield self._active_agents()
+        yield from self._turn_gauges(now_ms)
         if self._per_agent:
             yield from self._agent_gauges(now_ms)
         yield from self._family_gauges()
@@ -324,6 +339,33 @@ class AgentMetrics(Collector):
         for key, count in live.items():
             active.add_metric(key, count)
         return active
+
+    def _turn_gauges(self, now_ms: float) -> Iterator[GaugeMetricFamily]:
+        in_flight = GaugeMetricFamily(
+            f"{PREFIX}turns_in_flight",
+            "Turns that have not ended. Late: the first token came, or is still to come, "
+            "after the TTFT target.",
+            labels=["tier", "state"],
+        )
+        oldest = GaugeMetricFamily(
+            f"{PREFIX}oldest_wait_seconds",
+            "Longest current wait for a first token, from the turn's first attempt.",
+            labels=["tier"],
+        )
+        counts = {(tier, state): 0 for tier in self._tiers for state in TURN_STATES}
+        longest_ms = dict.fromkeys(self._tiers, 0.0)
+        for agent in self._agents.values():
+            tier = agent.family.tier
+            for turn in agent.turns.values():
+                counts[tier, agent.turn_state(turn, now_ms)] += 1
+                if turn.first_token_ms is None:
+                    waited_ms = now_ms - turn.offered_ms
+                    longest_ms[tier] = max(longest_ms[tier], waited_ms)
+        for (tier, state), count in counts.items():
+            in_flight.add_metric([tier, state.name.lower()], count)
+        for tier, waited_ms in longest_ms.items():
+            oldest.add_metric([tier], waited_ms / 1000.0)
+        yield from (in_flight, oldest)
 
     def _agent_gauges(self, now_ms: float) -> Iterator[GaugeMetricFamily]:
         labels = ["tier", "family_id", "member", "role", "session", "parent"]

@@ -19,8 +19,8 @@ class OnTimeTarget:
     """Longest wait for the first token. ``None`` is not checked."""
     itl_ms: float | None
     """Largest mean time between tokens. ``None`` is not checked."""
-    goal: float = 1.0
-    """Share of served turns that should be on time."""
+    goal: float | None = None
+    """Share of served turns that should be on time. ``None`` for a best-effort tier."""
 
     def is_met(self, ttft_ms: float | None, itl_ms: float | None) -> bool:
         """Whether a served turn was on time."""
@@ -36,7 +36,9 @@ class OnTimeTargets:
     policy_classes: dict[str, dict[str, Any]] = field(default_factory=dict)
     """The policy file's classes, by name."""
     goals: dict[str, float] = field(default_factory=dict)
-    """On-time goals by tier."""
+    """On-time goals by tier. A best-effort tier has none."""
+    tiers: tuple[str, ...] = ()
+    """The policy file's tiers, in the order of the file."""
 
     @classmethod
     def from_policy(cls, path: Path) -> Self:
@@ -50,7 +52,7 @@ class OnTimeTargets:
             name: tier["on_time"] for name, tier in tiers.items() if "on_time" in tier
         }
         classes = {entry["name"]: entry for entry in doc.get("policy_classes") or ()}
-        return cls(classes, goals)
+        return cls(classes, goals, tuple(tiers))
 
     def get(self, tier: str, policy_class: str) -> OnTimeTarget | None:
         """The target of a tier and class, or ``None`` if the class sets none."""
@@ -58,5 +60,4 @@ class OnTimeTargets:
         ttft_ms, itl_ms = entry.get("slo_ttft_ms"), entry.get("slo_itl_ms")
         if ttft_ms is None and itl_ms is None:
             return None
-        goal = self.goals.get(tier, 1.0)
-        return OnTimeTarget(ttft_ms, itl_ms, goal)
+        return OnTimeTarget(ttft_ms, itl_ms, self.goals.get(tier))

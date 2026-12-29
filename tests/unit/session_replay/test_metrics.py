@@ -141,8 +141,9 @@ request_classifier:
         )
         targets = OnTimeTargets.from_policy(policy)
         assert targets.get("gold", "standard") == OnTimeTarget(8_000, 40, 0.9)
-        assert targets.get("silver", "standard") == OnTimeTarget(8_000, 40, 1.0)
-        assert targets.get("bronze", "best_effort") == OnTimeTarget(None, 100, 1.0)
+        assert targets.get("silver", "standard") == OnTimeTarget(8_000, 40, None)
+        assert targets.get("bronze", "best_effort") == OnTimeTarget(None, 100, None)
+        assert targets.tiers == ("gold", "bronze")
         assert targets.get("gold", "open") is None
         assert targets.get("gold", "missing") is None
 
@@ -150,7 +151,7 @@ request_classifier:
         policy = tmp_path / "policy.yaml"
         policy.write_text("policy_classes:\n  - {name: standard, slo_itl_ms: 40}\n")
         targets = OnTimeTargets.from_policy(policy)
-        assert targets.get("gold", "standard") == OnTimeTarget(None, 40, 1.0)
+        assert targets.get("gold", "standard") == OnTimeTarget(None, 40, None)
 
 
 class TestTurns:
@@ -193,6 +194,7 @@ class TestTurns:
             "turns_served_total": 1,
             "errors_total": 0,
             "output_tokens_total": 1,
+            "on_time_output_tokens_total": on_time,
             "turns_on_time_total": on_time,
         }
         assert {name: run.value(name, GOLD) for name in expected} == expected
@@ -306,6 +308,67 @@ class TestAgents:
         assert run.state(ROOT) is None
         assert run.value("agent_last_ttft_seconds", ROOT) is None
         assert run.value("families_finished_total", {"tier": "gold"}) == 1
+
+    async def test_turns_in_flight_are_counted_one_by_one(
+        self, make_schedule: MakeSchedule, tmp_path: Path
+    ) -> None:
+        # One agent: r0 waits 10 s, r1 is sent a second later and streams from the start.
+        templates = one_template(
+            ["t0:r0", "t0:main", 4, 1, 0.0, [], -1, 0, [0]],
+            ["t0:r1", "t0:main", 4, 1, 0.0, [[0, 0, 1_000, 0]], -1, 0, [0]],
+        )
+
+        async def serve(
+            run: Run, request: SessionRequest, on_first_token: Callable[[], None]
+        ) -> None:
+            if request.request_id.endswith("r0"):
+                await asyncio.sleep(10)
+            on_first_token()
+            await asyncio.sleep(10)
+
+        schedule = make_schedule(user("gold", 0), templates=templates, hints=None)
+        run = Run(schedule, tmp_path, serve, per_agent=False)
+        playing = asyncio.create_task(run.play())
+
+        def in_flight() -> dict[str, float]:
+            names = ("waiting", "waiting_late", "streaming", "streaming_late")
+            values = {
+                name: run.value("turns_in_flight", {"tier": "gold", "state": name})
+                for name in names
+            }
+            return {name: value for name, value in values.items() if value}
+
+        def oldest_wait() -> float | None:
+            return run.value("oldest_wait_seconds", {"tier": "gold"})
+
+        await run.clock.sleep_until(4_000)
+        assert in_flight() == {"waiting": 1, "streaming": 1}
+        assert oldest_wait() == pytest.approx(4, abs=0.01)
+        await run.clock.sleep_until(9_000)
+        assert in_flight() == {"waiting_late": 1, "streaming": 1}
+        await run.clock.sleep_until(10_500)
+        assert in_flight() == {"streaming_late": 1, "streaming": 1}
+        assert oldest_wait() == 0
+        await playing
+        assert in_flight() == {}
+
+    async def test_agent_of_a_tier_without_a_goal_is_never_behind(
+        self, make_schedule: MakeSchedule, tmp_path: Path
+    ) -> None:
+        async def serve(
+            run: Run, request: SessionRequest, on_first_token: Callable[[], None]
+        ) -> None:
+            await asyncio.sleep(9)
+            on_first_token()
+
+        schedule = make_schedule(user("gold", 0), templates=CHAIN, hints=None)
+        run = Run(schedule, tmp_path, serve, OnTimeTargets(STANDARD))
+        playing = asyncio.create_task(run.play())
+        await run.clock.sleep_until(10_000)
+        assert run.value("agent_turns", ROOT) == 1
+        assert run.value("agent_turns_on_time", ROOT) == 0
+        assert run.state(ROOT) == AgentState.BETWEEN_TURNS
+        await playing
 
     async def test_last_ttft_is_of_the_turn_sent_last(
         self, make_schedule: MakeSchedule, tmp_path: Path
@@ -494,6 +557,31 @@ class TestAgents:
         assert run.value("families_started_total", tier) == 1
         assert run.value("subagents_started_total", tier) == 2
         assert run.value("family_size_sum", tier) == 3
+
+
+def test_targets_are_reported_in_the_order_of_the_policy(
+    make_schedule: MakeSchedule,
+) -> None:
+    classes = STANDARD | {"best_effort": {"slo_itl_ms": 100}}
+    targets = OnTimeTargets(classes, {"gold": 0.9}, ("silver", "gold", "platinum"))
+    schedule = make_schedule(user("gold", 1), user("bronze", 1), user("silver", 1))
+    metrics = ReplayMetrics(UserReplay(schedule), lambda: 0.0, targets)
+    bronze = {"tier": "bronze", "policy_class": "best_effort"}
+    # fmt: off
+    for name, labels, value in (
+        ("tier_order", {"tier": "silver"}, 0),
+        ("tier_order", {"tier": "gold"}, 1),
+        ("tier_order", {"tier": "bronze"}, 2),
+        ("tier_order", {"tier": "platinum"}, None),
+        ("on_time_goal_ratio", {"tier": "gold"}, 0.9),
+        ("on_time_goal_ratio", {"tier": "bronze"}, None),
+        ("ttft_target_seconds", GOLD, 8),
+        ("ttft_target_seconds", bronze, None),
+        ("itl_target_seconds", bronze, 0.1),
+    ):
+    # fmt: on
+        got = metrics.registry.get_sample_value(f"aiperf_m1_{name}", labels)
+        assert got == value, (name, labels)
 
 
 async def test_serve_metrics_has_every_series_before_the_run(

@@ -155,7 +155,9 @@ Any other failure ends the play: its unsent requests are dropped, and the user s
 
 ## Live Metrics
 
-`--metrics-port` serves Prometheus metrics at `/metrics` while the run plays and for `--metrics-linger-seconds` after it. Per `tier` and `policy_class` they count turns sent, served, on time, refused, retried and failed, and measure TTFT, ITL and the wait between a user's turns. A retried turn is one turn, timed from its first attempt.
+`--metrics-port` serves Prometheus metrics at `/metrics` while the run plays and for `--metrics-linger-seconds` after it. Per `tier` and `policy_class` they count turns sent, served, on time, refused, retried and failed, and measure TTFT, ITL and the wait between a user's turns. A retried turn is one turn, timed from its first attempt. `aiperf_m1_turns_in_flight` counts the turns that have not ended by what they are doing, and `aiperf_m1_oldest_wait_seconds` is the longest current wait for a first token.
+
+The client also reports what it judges by: `aiperf_m1_on_time_goal_ratio`, `aiperf_m1_ttft_target_seconds`, `aiperf_m1_itl_target_seconds`, and `aiperf_m1_tier_order`, the tier's place in the policy file. A tier without `on_time` is best effort: it has no goal and is never behind. To compare two servers, give both runs the same `--metrics-policy` file.
 
 `--metrics-per-agent` adds series for every live user and sub-agent, for a view of single users. They have the labels `tier`, `session`, `role` (`root` or `subagent`), `parent` (the parent's session id, empty for a root), `family_id` (the root's session id) and `member`:
 
@@ -178,10 +180,9 @@ policy_classes:
     slo_itl_ms: 40
 request_classifier:
   parameters:
-    admission:
-      targets:          # share of turns that should be on time; 1.0 if absent
-        gold:
-          standard: 0.9
+    tiers:
+      gold: {on_time: 0.9}   # share of turns that should be on time
+      bronze: {}             # best effort: no goal
 ```
 
 With that saved as `policy.yaml`:
