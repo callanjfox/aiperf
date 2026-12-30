@@ -124,7 +124,7 @@ factor = 1 + noise * (2 * u - 1)
 hint   = max(1, round(value * factor))
 ```
 
-Use `--hint-noise 0` to send the exact hints. **The published session scheduling results used exact hints, so reproducing them needs `--hint-noise 0`.** So does a schedule whose hints file already contains noise, marked by `hint_noise` in the schedule: adding more is refused.
+To compare two runs, use the same `--hint-noise` and `--hint-noise-seed` for both. Use `--hint-noise 0` to send the exact hints. A schedule whose hints file already contains noise, marked by `hint_noise` in the schedule, also needs `--hint-noise 0`: adding more is refused.
 
 `dry-run` takes the same two options, with the same defaults.
 
@@ -233,8 +233,8 @@ Paths in the schedule are relative to it.
 | `cooldown_s`, `loss_cooldown_s` | Wait before a user's next play, after a finished and after a failed one |
 | `templates` | Templates file |
 | `client_headers` | Must be `true` |
-| `hints` | Switches `osl` and `next_turn` |
-| `hint_values` | Hints file, required if a switch is on |
+| `hints` | Switches `osl`, `next_turn` and `compaction`. Each is off unless set to `true` |
+| `hint_values` | Hints file, required if `osl` or `next_turn` is on |
 | `plan` | The users. Each has `cls`, `tenant`, `tier`, and `entries`, its plays in order |
 
 An entry names a template by number in `tmpl`. It starts no earlier than `at_s`, and is skipped if it would start at or after `until_s`.
