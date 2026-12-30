@@ -153,6 +153,35 @@ request_classifier:
         targets = OnTimeTargets.from_policy(policy)
         assert targets.get("gold", "standard") == OnTimeTarget(None, 40, None)
 
+    # fmt: off
+    @pytest.mark.parametrize(
+        ("written", "expected"),
+        [
+            param("tier_order: [gold, silver, bronze]", ("gold", "silver", "bronze"), id="tier-order"),
+            param("tier_order: [bronze, gold, silver]", ("bronze", "gold", "silver"), id="not-by-name"),
+            param("", ("silver", "bronze", "gold"), id="older-file-without-it"),
+        ],
+    )
+    # fmt: on
+    def test_from_policy_ranks_the_tiers(
+        self, tmp_path: Path, written: str, expected: tuple[str, ...]
+    ) -> None:
+        policy = tmp_path / "policy.yaml"
+        policy.write_text(
+            f"""
+request_classifier:
+  parameters:
+    {written}
+    tiers:
+      silver: {{on_time: 0.70}}
+      bronze: {{class: best_effort}}
+      gold: {{on_time: 0.90}}
+"""
+        )
+        targets = OnTimeTargets.from_policy(policy)
+        assert targets.tiers == expected
+        assert targets.goals == {"silver": 0.70, "gold": 0.90}
+
 
 class TestTurns:
     pytestmark = virtual_time

@@ -38,21 +38,24 @@ class OnTimeTargets:
     goals: dict[str, float] = field(default_factory=dict)
     """On-time goals by tier. A best-effort tier has none."""
     tiers: tuple[str, ...] = ()
-    """The policy file's tiers, in the order of the file."""
+    """The policy file's tiers, best first."""
 
     @classmethod
     def from_policy(cls, path: Path) -> Self:
         """Read ``slo_ttft_ms`` and ``slo_itl_ms`` of each entry of ``policy_classes``,
-        and ``on_time`` of each tier in ``request_classifier.parameters.tiers``."""
+        and ``on_time`` of each tier in ``request_classifier.parameters.tiers``. The
+        tiers are ranked by ``tier_order`` beside them. A file written before that key
+        existed ranks them by the order of their lines."""
         doc = YAML(typ="safe").load(path.read_text(encoding="utf-8")) or {}
-        tiers = doc
-        for key in ("request_classifier", "parameters", "tiers"):
-            tiers = tiers.get(key) or {}
+        parameters = doc
+        for key in ("request_classifier", "parameters"):
+            parameters = parameters.get(key) or {}
+        tiers = parameters.get("tiers") or {}
         goals = {
             name: tier["on_time"] for name, tier in tiers.items() if "on_time" in tier
         }
         classes = {entry["name"]: entry for entry in doc.get("policy_classes") or ()}
-        return cls(classes, goals, tuple(tiers))
+        return cls(classes, goals, tuple(parameters.get("tier_order") or tiers))
 
     def get(self, tier: str, policy_class: str) -> OnTimeTarget | None:
         """The target of a tier and class, or ``None`` if the class sets none."""

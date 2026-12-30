@@ -199,7 +199,7 @@ class ReplayMetrics(Collector):
             return Gauge(PREFIX + name, text, labels, registry=self.registry)
 
         order = gauge(
-            "tier_order", "Place of the tier in the policy file, from 0.", ("tier",)
+            "tier_order", "Place of the tier in the policy, 0 for the best.", ("tier",)
         )
         goal = gauge(
             "on_time_goal_ratio",
