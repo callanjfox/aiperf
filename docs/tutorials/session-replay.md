@@ -155,19 +155,19 @@ Any other failure ends the play: its unsent requests are dropped, and the user s
 
 ## Live Metrics
 
-`--metrics-port` serves Prometheus metrics at `/metrics` while the run plays and for `--metrics-linger-seconds` after it. Per `tier` and `policy_class` they count turns sent, served, on time, refused, retried and failed, and measure TTFT, ITL and the wait between a user's turns. A retried turn is one turn, timed from its first attempt. `aiperf_m1_turns_in_flight` counts the turns that have not ended by what they are doing, and `aiperf_m1_oldest_wait_seconds` is the longest current wait for a first token.
+`--metrics-port` serves Prometheus metrics at `/metrics` while the run plays and for `--metrics-linger-seconds` after it. Per `tier` and `policy_class` they count turns sent, served, on time, refused, retried and failed, and measure TTFT, ITL and the wait between a user's turns. A retried turn is one turn, timed from its first attempt. `aiperf_session_replay_turns_in_flight` counts the turns that have not ended by what they are doing, and `aiperf_session_replay_oldest_wait_seconds` is the longest current wait for a first token.
 
-The client also reports what it judges by: `aiperf_m1_on_time_goal_ratio`, `aiperf_m1_ttft_target_seconds`, `aiperf_m1_itl_target_seconds`, and `aiperf_m1_tier_order`, the tier's place in the policy's `tier_order`, 0 for the best. A tier without `on_time` is best effort: it has no goal and is never behind. To compare two servers, give both runs the same `--metrics-policy` file.
+The client also reports what it judges by: `aiperf_session_replay_on_time_goal_ratio`, `aiperf_session_replay_ttft_target_seconds`, `aiperf_session_replay_itl_target_seconds`, and `aiperf_session_replay_tier_order`, the tier's place in the policy's `tier_order`, 0 for the best. A tier without `on_time` is best effort: it has no goal and is never behind. To compare two servers, give both runs the same `--metrics-policy` file.
 
 `--metrics-per-agent` adds series for every live user and sub-agent, for a view of single users. They have the labels `tier`, `session`, `role` (`root` or `subagent`), `parent` (the parent's session id, empty for a root), `family_id` (the root's session id) and `member`:
 
 | Metric | Value |
 |---|---|
-| `aiperf_m1_agent_state` | 1 between turns, 2 between turns and behind its on-time goal, 3 waiting for a first token, 4 waiting past the TTFT target, 5 receiving output, 6 refused and waiting to retry, 7 finished, 8 receiving output after a late first token, 9 receiving output after a first token in time, but behind its on-time goal |
-| `aiperf_m1_agent_last_ttft_seconds` | TTFT of its latest turn that got a first token |
-| `aiperf_m1_agent_turns_sent` | Turns sent |
-| `aiperf_m1_agent_turns` | Turns served |
-| `aiperf_m1_agent_turns_on_time` | Served turns that were on time |
+| `aiperf_session_replay_agent_state` | 1 between turns, 2 between turns and behind its on-time goal, 3 waiting for a first token, 4 waiting past the TTFT target, 5 receiving output, 6 refused and waiting to retry, 7 finished, 8 receiving output after a late first token, 9 receiving output after a first token in time, but behind its on-time goal |
+| `aiperf_session_replay_agent_last_ttft_seconds` | TTFT of its latest turn that got a first token |
+| `aiperf_session_replay_agent_turns_sent` | Turns sent |
+| `aiperf_session_replay_agent_turns` | Turns served |
+| `aiperf_session_replay_agent_turns_on_time` | Served turns that were on time |
 
 A request held by the server's scheduler and one being prefilled look the same to a client: both are waiting for a first token. The series of a finished agent go away 30 s after it ends.
 

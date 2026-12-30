@@ -23,7 +23,7 @@ from aiperf.session_replay.schedule import ReplaySchedule
 from aiperf.session_replay.targets import OnTimeTarget
 from aiperf.session_replay.users import ReadyRequest, UserPlay
 
-PREFIX = "aiperf_m1_"
+PREFIX = "aiperf_session_replay_"
 LINGER_MS = 30_000.0
 """How long a finished agent keeps its series."""
 FAMILY_SIZE_BUCKETS = (1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 64)

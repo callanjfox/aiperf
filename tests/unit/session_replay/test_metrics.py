@@ -93,7 +93,9 @@ class Run:
         return AttemptResult(200, now_ms, now_ms, request.max_tokens)
 
     def value(self, name: str, labels: dict[str, str]) -> float | None:
-        return self.metrics.registry.get_sample_value(f"aiperf_m1_{name}", labels)
+        return self.metrics.registry.get_sample_value(
+            f"aiperf_session_replay_{name}", labels
+        )
 
     def state(self, labels: dict[str, str]) -> float | None:
         return self.value("agent_state", labels)
@@ -439,7 +441,10 @@ class TestAgents:
         assert len(scrapes) == 3
         for scrape in scrapes:
             assert "session=" not in scrape
-            assert 'aiperf_m1_agents_active{role="root",tier="gold"} 1.0' in scrape
+            assert (
+                'aiperf_session_replay_agents_active{role="root",tier="gold"} 1.0'
+                in scrape
+            )
 
     async def test_worst_of_parallel_requests_is_shown_and_all_must_end(
         self, make_schedule: MakeSchedule, tmp_path: Path
@@ -535,8 +540,8 @@ class TestAgents:
             users.completed(ready, now_ms)
             metrics.ended(ready, request, served, arrival_ms=now_ms, end_ms=now_ms)
         value = metrics.registry.get_sample_value
-        assert value("aiperf_m1_agent_state", ROOT) == AgentState.FINISHED
-        assert value("aiperf_m1_families_finished_total", {"tier": "gold"}) == 1
+        assert value("aiperf_session_replay_agent_state", ROOT) == AgentState.FINISHED
+        assert value("aiperf_session_replay_families_finished_total", {"tier": "gold"}) == 1
 
     async def test_horizon_finishes_an_agent_waiting_for_its_next_turn(
         self, make_schedule: MakeSchedule, tmp_path: Path
@@ -549,7 +554,7 @@ class TestAgents:
         assert run.state(ROOT) == AgentState.BETWEEN_TURNS
         await run.clock.sleep_until(401)
         scrape = generate_latest(run.metrics.registry).decode()
-        assert 'aiperf_m1_families_finished_total{tier="gold"} 1.0' in scrape
+        assert 'aiperf_session_replay_families_finished_total{tier="gold"} 1.0' in scrape
         assert run.state(ROOT) == AgentState.FINISHED
         await playing
 
@@ -609,7 +614,7 @@ def test_targets_are_reported_in_the_order_of_the_policy(
         ("itl_target_seconds", bronze, 0.1),
     ):
     # fmt: on
-        got = metrics.registry.get_sample_value(f"aiperf_m1_{name}", labels)
+        got = metrics.registry.get_sample_value(f"aiperf_session_replay_{name}", labels)
         assert got == value, (name, labels)
 
 
@@ -626,12 +631,14 @@ async def test_serve_metrics_has_every_series_before_the_run(
         assert response.headers["Content-Type"].startswith("text/plain")
         lines = (await response.text()).splitlines()
     for line in (
-        'aiperf_m1_turns_on_time_total{policy_class="standard",tier="silver"} 0.0',
-        'aiperf_m1_ttft_seconds_count{policy_class="standard",tier="gold"} 0.0',
-        'aiperf_m1_users_in_turn{policy_class="standard",tier="gold"} 0.0',
-        'aiperf_m1_families_active{tier="gold"} 0.0',
-        'aiperf_m1_agents_active{role="subagent",tier="gold"} 0.0',
-        'aiperf_m1_family_size_count{tier="silver"} 0.0',
+        'aiperf_session_replay_turns_on_time_total{policy_class="standard",tier="silver"} 0.0',
+        'aiperf_session_replay_ttft_seconds_count{policy_class="standard",tier="gold"} 0.0',
+        'aiperf_session_replay_users_in_turn{policy_class="standard",tier="gold"} 0.0',
+        'aiperf_session_replay_families_active{tier="gold"} 0.0',
+        'aiperf_session_replay_agents_active{role="subagent",tier="gold"} 0.0',
+        'aiperf_session_replay_family_size_count{tier="silver"} 0.0',
     ):
         assert line in lines
-    assert not any(line.startswith("aiperf_m1_agent_state{") for line in lines)
+    assert not any(
+        line.startswith("aiperf_session_replay_agent_state{") for line in lines
+    )
