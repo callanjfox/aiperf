@@ -36,6 +36,29 @@ def test_load_schedule_reads_users_times_and_hints(make_schedule: MakeSchedule) 
     }
 
 
+def test_load_schedule_reads_the_earlier_format_names(
+    write_schedule: WriteSchedule,
+) -> None:
+    path = write_schedule(user("gold", 0, 1), user("bronze", 1), compaction=True)
+    renamed = load_schedule(path)
+    for name in ("schedule.json", "templates.jsonl"):
+        file = path.with_name(name)
+        text = file.read_bytes()
+        assert text.count(b'"aisim.users.') == 1
+        file.write_bytes(text.replace(b'"aisim.users.', b'"dynosim.users.'))
+    assert load_schedule(path) == renamed
+
+
+def test_load_schedule_rejects_another_templates_format(
+    write_schedule: WriteSchedule,
+) -> None:
+    path = write_schedule(user("gold", 0))
+    templates = path.with_name("templates.jsonl")
+    templates.write_bytes(templates.read_bytes().replace(b"aisim.users", b"other"))
+    with pytest.raises(ValueError, match="'other.templates' is not 'aisim.users"):
+        load_schedule(path)
+
+
 def test_load_schedule_hint_switches_select_hints(
     write_schedule: WriteSchedule,
 ) -> None:
@@ -104,6 +127,7 @@ def test_last_request_of_parallel_requests_is_the_highest_number(
     "fields, message",
     [
         param({"schema": "other"}, "schema 'other'", id="schema"),
+        param({"schema": "aisim.users.schedule"}, "is not 'aisim.users.schedule.timed'", id="untimed"),
         param({"client_headers": False}, "client_headers", id="no-identity-headers"),
         param({"hints": {"typo": True}}, "unknown hints", id="unknown-hint-switch"),
         param({"hint_values": None}, "need a hint_values file", id="hints-without-file"),

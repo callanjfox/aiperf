@@ -68,13 +68,13 @@ def write_schedule(tmp_path: Path) -> WriteSchedule:
         **fields: Any,
     ) -> Path:
         header = {
-            "schema": "dynosim.users.templates",
+            "schema": "aisim.users.templates",
             "block_size": 4,
             "templates": len(templates),
         }
         _write_lines(tmp_path / "templates.jsonl", [header, *templates])
         doc = {
-            "schema": "dynosim.users.schedule.timed",
+            "schema": "aisim.users.schedule.timed",
             "horizon_s": 60,
             "cooldown_s": 2,
             "loss_cooldown_s": 20,

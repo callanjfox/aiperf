@@ -22,8 +22,13 @@ import orjson
 
 from aiperf.session_replay.hint_noise import EXACT_HINTS, HintNoise
 
-SCHEDULE_SCHEMA = "dynosim.users.schedule.timed"
-TEMPLATES_SCHEMA = "dynosim.users.templates"
+SCHEDULE_SCHEMA = "aisim.users.schedule.timed"
+TEMPLATES_SCHEMA = "aisim.users.templates"
+EARLIER_NAMES = {
+    SCHEDULE_SCHEMA: "dynosim.users.schedule.timed",
+    TEMPLATES_SCHEMA: "dynosim.users.templates",
+}
+"""What the same formats were called before. Files with these names still load."""
 SPAWN_RELATION = 1
 """The dependency relation of a sub-agent's first request on the one that spawned it."""
 HINTS_BY_SWITCH = {
@@ -149,10 +154,7 @@ def round_ms(value: float) -> int:
 def load_schedule(path: Path, hint_noise: HintNoise = EXACT_HINTS) -> ReplaySchedule:
     """Read a schedule file, its templates and its hint values, with noise on these."""
     doc = orjson.loads(path.read_bytes())
-    if doc.get("schema") != SCHEDULE_SCHEMA:
-        raise ValueError(
-            f"{path.name}: schema {doc.get('schema')!r} is not {SCHEDULE_SCHEMA!r}"
-        )
+    _check_schema(doc, SCHEDULE_SCHEMA, path)
     if doc.get("client_headers") is not True:
         raise ValueError(
             f"{path.name}: client_headers must be true; session replay always sends "
@@ -181,6 +183,11 @@ def load_schedule(path: Path, hint_noise: HintNoise = EXACT_HINTS) -> ReplaySche
         if (doc.get("hints") or {}).get(COMPACTION_SWITCH)
         else frozenset(),
     )
+
+
+def _check_schema(doc: dict, schema: str, path: Path) -> None:
+    if doc.get("schema") not in (schema, EARLIER_NAMES[schema]):
+        raise ValueError(f"{path.name}: schema {doc.get('schema')!r} is not {schema!r}")
 
 
 def _non_negative(value: Any, what: str) -> float:
@@ -228,10 +235,7 @@ def _json_lines(path: Path) -> Iterator[tuple[str, dict]]:
 def _load_templates(path: Path) -> tuple[list[ReplayTemplate], int]:
     rows = _json_lines(path)
     _, header = next(rows, ("", {}))
-    if header.get("schema") != TEMPLATES_SCHEMA:
-        raise ValueError(
-            f"{path.name}: schema {header.get('schema')!r} is not {TEMPLATES_SCHEMA!r}"
-        )
+    _check_schema(header, TEMPLATES_SCHEMA, path)
     block_size = int(header["block_size"])
     templates: list[ReplayTemplate] = []
     for where, row in rows:

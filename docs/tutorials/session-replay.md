@@ -24,7 +24,7 @@ cd session-replay-example
 
 cat > schedule.json <<'EOF'
 {
-  "schema": "dynosim.users.schedule.timed",
+  "schema": "aisim.users.schedule.timed",
   "horizon_s": 20,
   "cooldown_s": 2,
   "loss_cooldown_s": 10,
@@ -42,7 +42,7 @@ cat > schedule.json <<'EOF'
 EOF
 
 cat > templates.jsonl <<'EOF'
-{"schema": "dynosim.users.templates", "block_size": 512, "templates": 2}
+{"schema": "aisim.users.templates", "block_size": 512, "templates": 2}
 {"i": 0, "blocks": 5, "nodes": [["a:0", "a:main", 1000, 40, 0, [], -1, 0, [0, 1]], ["a:1", "a:helper", 900, 20, 0, [[0, 1, 100, 1]], 0, 1, [2]], ["a:2", "a:main", 1900, 60, 0, [[0, 1, 1500, 0]], 0, 2, [3, 4]]]}
 {"i": 1, "blocks": 1, "nodes": [["b:0", "b:main", 300, 30, 0, [], -1, 0, [0]]]}
 EOF
@@ -222,13 +222,25 @@ Each shard writes its own files, which can be concatenated, and needs its own `-
 
 ## File Formats
 
-Paths in the schedule are relative to it.
+These are the files of an AISimulate users run. Paths in the schedule are relative to it.
+
+The client needs some things that AISimulate leaves optional:
+
+- `client_headers` set to `true`.
+- A `tenant` and a `tier` for every user.
+- `cooldown_s` and `loss_cooldown_s`.
+- A `hint_values` file for the hints `osl` and `next_turn`. AISimulate can take these hints from the templates, the client cannot.
+
+It does not read all of the format:
+
+- It refuses a schedule with `holds` in an entry or `spawned_by` in a template, and one with the schema `aisim.users.schedule`, which has no times.
+- It ignores the `compactions` file and [works out compactions from the prompt sizes](#compaction). A simulation of the same schedule marks the requests listed in that file, which can be different ones.
 
 **Schedule**
 
 | Key | Meaning |
 | --- | --- |
-| `schema` | `dynosim.users.schedule.timed` |
+| `schema` | `aisim.users.schedule.timed` |
 | `horizon_s` | Nothing is sent at or after this time |
 | `cooldown_s`, `loss_cooldown_s` | Wait before a user's next play, after a finished and after a failed one |
 | `templates` | Templates file |
